@@ -113,6 +113,7 @@ export interface WorkoutWeek {
   planId: string;
   weekNumber: number;
   name: string;
+  phaseName?: string;
   description: string;
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD

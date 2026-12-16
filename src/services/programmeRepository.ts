@@ -62,6 +62,7 @@ function getNextWeekNumber(): number {
 
 export async function createBlankWeek(input: {
   name: string;
+  phaseName?: string;
   description: string;
   startDate: string;
 }): Promise<WorkoutWeek> {
@@ -74,6 +75,7 @@ export async function createBlankWeek(input: {
     planId,
     weekNumber,
     name: input.name.trim() || `Week ${weekNumber}`,
+    phaseName: input.phaseName?.trim() || 'Custom Block',
     description: input.description.trim(),
     startDate: input.startDate,
     endDate: addDaysISO(input.startDate, 6),
@@ -98,7 +100,7 @@ export async function createBlankWeek(input: {
 
 export async function createWeekFromTemplate(
   templateId: string,
-  input: { name: string; description: string; startDate: string }
+  input: { name: string; phaseName?: string; description: string; startDate: string }
 ): Promise<{ week: WorkoutWeek; scheduled: ScheduledWorkout[] }> {
   const snap = cloudStore.getSnapshot();
   const tpl = snap.programmeTemplates.find((t) => t.id === templateId);
@@ -112,7 +114,8 @@ export async function createWeekFromTemplate(
     userId,
     planId,
     weekNumber,
-    name: input.name.trim() || `Week ${weekNumber} — ${tpl.name}`,
+    name: input.name.trim() || `Week ${weekNumber}`,
+    phaseName: input.phaseName?.trim() || tpl.name,
     description: input.description.trim() || tpl.description,
     startDate: input.startDate,
     endDate: addDaysISO(input.startDate, 6),
@@ -180,7 +183,9 @@ export async function createWeekFromTemplate(
 
 export async function updateWeek(
   weekId: string,
-  patch: Partial<Pick<WorkoutWeek, 'name' | 'description' | 'startDate' | 'endDate' | 'status'>>
+  patch: Partial<
+    Pick<WorkoutWeek, 'name' | 'phaseName' | 'description' | 'startDate' | 'endDate' | 'status'>
+  >
 ): Promise<WorkoutWeek> {
   const existing = cloudStore.getSnapshot().workoutWeeks.find((w) => w.id === weekId);
   if (!existing) throw new Error(`Week ${weekId} not found`);
@@ -348,6 +353,7 @@ export async function duplicateWeek(
     planId,
     weekNumber: destWeekNum,
     name: options.destinationName.trim() || `Week ${destWeekNum}`,
+    phaseName: sourceWeek?.phaseName || 'Training Block',
     description:
       options.destinationDescription.trim() ||
       `Copied from Week ${options.sourceWeekNumber} (${options.mode.replace(/_/g, ' ')})`,

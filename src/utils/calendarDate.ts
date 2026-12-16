@@ -106,6 +106,53 @@ export function getWeekDateRange(
   return { startDate: week.startDate, endDate: week.endDate };
 }
 
+/**
+ * Returns the Monday–Sunday calendar week bounds containing `dateISO`.
+ */
+export function getCalendarWeekBounds(dateISO: string): { startDate: string; endDate: string } {
+  const isoDay = getWeekdayNumberFromISO(dateISO); // 1 (Mon) .. 7 (Sun)
+  const startDate = addDaysISO(dateISO, -(isoDay - 1));
+  const endDate = addDaysISO(startDate, 6);
+  return { startDate, endDate };
+}
+
+/**
+ * Groups chronologically sorted sessions into Monday–Sunday calendar weeks.
+ */
+export function groupSessionsByCalendarWeek<
+  T extends { scheduledDate: string; title?: string; id?: string },
+>(sessions: readonly T[]): Array<{ startDate: string; endDate: string; sessions: T[] }> {
+  const sorted = sortScheduledChronologically(sessions);
+  const groups = new Map<string, { startDate: string; endDate: string; sessions: T[] }>();
+  for (const s of sorted) {
+    const bounds = getCalendarWeekBounds(s.scheduledDate);
+    const key = `${bounds.startDate}..${bounds.endDate}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { startDate: bounds.startDate, endDate: bounds.endDate, sessions: [] };
+      groups.set(key, group);
+    }
+    group.sessions.push(s);
+  }
+  return Array.from(groups.values()).sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/**
+ * Extracts a clean Training Phase name and Programme Week title without conflating the two.
+ */
+export function resolveWeekPhaseAndTitle(week: {
+  weekNumber: number;
+  name: string;
+  phaseName?: string;
+}): { phaseName: string; weekTitle: string } {
+  const explicitPhase = week.phaseName?.trim() ?? '';
+  const match = week.name.match(/^Week\s+\d+\s*[—-]\s*(.+)$/i);
+  const inferredPhase = match ? match[1].trim() : '';
+  const phaseName = explicitPhase || inferredPhase || 'Training Block';
+  const weekTitle = `Week ${week.weekNumber}`;
+  return { phaseName, weekTitle };
+}
+
 export function detectScheduleGapsAndDuplicates(
   sessions: readonly { scheduledDate: string }[]
 ): { missingDates: string[]; duplicateDates: string[] } {

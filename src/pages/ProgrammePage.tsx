@@ -49,6 +49,8 @@ import {
   addDaysISO,
   getWeekDateRange,
   getWeekdayNameFromISO,
+  groupSessionsByCalendarWeek,
+  resolveWeekPhaseAndTitle,
   sortScheduledChronologically,
 } from '../utils/calendarDate';
 import type { ProgrammeTemplate, ScheduledWorkout, WorkoutStatus } from '../types/workout';
@@ -133,6 +135,8 @@ export const ProgrammePage: React.FC = () => {
     [scheduled, currentWeekNum]
   );
 
+  const calendarWeekGroups = useMemo(() => groupSessionsByCalendarWeek(weekDays), [weekDays]);
+
   // Detect duplicate sessions on the same date/title (e.g. "(Copy)") for user review
   const duplicateCandidates = useMemo(() => {
     const seen = new Map<string, ScheduledWorkout>();
@@ -155,6 +159,11 @@ export const ProgrammePage: React.FC = () => {
 
   const activeWeekObj = weeks.find((w) => w.weekNumber === currentWeekNum);
   const displayedWeekRange = getWeekDateRange(activeWeekObj, weekDays);
+  const activeWeekIdentity = activeWeekObj
+    ? resolveWeekPhaseAndTitle(activeWeekObj)
+    : { phaseName: 'Training Block', weekTitle: `Week ${currentWeekNum}` };
+  const trainingSessionsInWeek = weekDays.filter((s) => !s.isRecoveryDay);
+  const completedInWeek = trainingSessionsInWeek.filter((s) => s.status === 'completed').length;
 
   const nextDefaultStartDate = (() => {
     const maxDate = scheduled.map((s) => s.scheduledDate).sort().pop() ?? '2026-12-27';
@@ -478,12 +487,16 @@ export const ProgrammePage: React.FC = () => {
               </form>
             ) : (
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="accent">{activeWeekIdentity.phaseName}</Badge>
                     <h2 className="text-base font-semibold text-[#F4F5F7]">
-                      {activeWeekObj?.name ?? `Week ${currentWeekNum}`}
+                      {activeWeekIdentity.weekTitle}
                     </h2>
                     {activeWeekObj?.status === 'archived' && <Badge variant="warning">Archived</Badge>}
+                    <span className="text-xs text-[#9CA3AF] tabular-nums">
+                      {completedInWeek}/{trainingSessionsInWeek.length} workouts done
+                    </span>
                   </div>
                   <p className="text-xs text-[#9CA3AF]">
                     {activeWeekObj?.description || 'Custom training block'} ·{' '}
@@ -572,8 +585,21 @@ export const ProgrammePage: React.FC = () => {
               </Button>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {weekDays.map((day) => {
+            <div className="space-y-5">
+              {calendarWeekGroups.map((calGroup, groupIdx) => (
+                <div key={`${calGroup.startDate}-${calGroup.endDate}`} className="space-y-3">
+                  {calendarWeekGroups.length > 1 && (
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                        Calendar Week {groupIdx + 1}
+                      </span>
+                      <span className="text-xs text-[#9CA3AF] tabular-nums">
+                        {calGroup.startDate} → {calGroup.endDate}
+                      </span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {calGroup.sessions.map((day) => {
                 const st = STATUS_BADGE[day.status];
                 const weekdayLabel = getWeekdayNameFromISO(day.scheduledDate);
                 return (
@@ -719,6 +745,9 @@ export const ProgrammePage: React.FC = () => {
                   </Card>
                 );
               })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </>

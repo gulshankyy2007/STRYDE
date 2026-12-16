@@ -321,9 +321,9 @@ export function buildSyntheticSeedData() {
   }
 
   const weeks: WorkoutWeek[] = [
-    { id: 'week-1', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 1, name: 'Week 1', description: 'Synthetic Week 1', startDate: '2026-12-01', endDate: '2026-12-07', status: 'completed', createdAt: now, updatedAt: now, version: 1 },
-    { id: 'week-2', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 2, name: 'Week 2', description: 'Synthetic Week 2', startDate: '2026-12-11', endDate: '2026-12-17', status: 'completed', createdAt: now, updatedAt: now, version: 1 },
-    { id: 'week-3', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 3, name: 'Week 3', description: 'Synthetic Week 3', startDate: '2026-12-21', endDate: '2026-12-27', status: 'active', createdAt: now, updatedAt: now, version: 1 },
+    { id: 'week-1', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 1, name: 'Week 1', phaseName: 'Foundation Block', description: 'Synthetic Week 1', startDate: '2026-12-01', endDate: '2026-12-07', status: 'completed', createdAt: now, updatedAt: now, version: 1 },
+    { id: 'week-2', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 2, name: 'Week 2', phaseName: 'Progressive Overload', description: 'Synthetic Week 2', startDate: '2026-12-11', endDate: '2026-12-17', status: 'completed', createdAt: now, updatedAt: now, version: 1 },
+    { id: 'week-3', userId: SYNTHETIC_USER_ID, planId: SYNTHETIC_PLAN.id, weekNumber: 3, name: 'Week 3', phaseName: 'Continuation Block', description: 'Synthetic Week 3', startDate: '2026-12-21', endDate: '2026-12-27', status: 'active', createdAt: now, updatedAt: now, version: 1 },
   ];
 
   const library: LibraryExercise[] = SYNTHETIC_TEMPLATES.flatMap((t) =>

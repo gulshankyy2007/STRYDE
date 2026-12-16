@@ -10,6 +10,8 @@ import {
   getWeekDateRange,
   getWeekdayNameFromISO,
   getWeekdayNumberFromISO,
+  groupSessionsByCalendarWeek,
+  resolveWeekPhaseAndTitle,
   sortScheduledChronologically,
 } from '../utils/calendarDate';
 import { computeExerciseAnalytics } from '../services/analyticsService';
@@ -256,9 +258,10 @@ describe('Calendar Date & Weekday Consistency', () => {
     );
 
     const extractRenderedDates = () => {
-      const grid = container.querySelector('div.grid.grid-cols-1.md\\:grid-cols-2.xl\\:grid-cols-3');
-      expect(grid).toBeTruthy();
-      const dateEls = Array.from(grid!.querySelectorAll('span.tabular-nums'));
+      const dateEls = Array.from(
+        container.querySelectorAll('div.grid.grid-cols-1.md\\:grid-cols-2.xl\\:grid-cols-3 span.tabular-nums')
+      );
+      expect(dateEls.length).toBeGreaterThan(0);
       return dateEls.map((el) => el.textContent?.trim() ?? '');
     };
 
@@ -422,5 +425,80 @@ describe('Calendar Date & Weekday Consistency', () => {
 
     expect(res.records.maxWeightKg).toBe(22.5);
     expect(formatLocalDateISO(new Date(2026, 11, 17))).toBe('2026-12-17');
+  });
+
+  it('12. separates Training Phase from Programme Week and groups multi-week blocks into Monday-Sunday calendar weeks with Sunday recovery', async () => {
+    const user = userEvent.setup();
+    seedCloudStoreForTest();
+    const snap = cloudStore.getSnapshot();
+
+    // Replicate actual workbook Week 1 dates spanning 2 calendar weeks (Nov 24-28 & Dec 4-6)
+    snap.workoutWeeks[0].name = 'Week 1 — Foundation Block';
+    snap.workoutWeeks[0].phaseName = 'Foundation Block';
+    snap.workoutWeeks[0].startDate = '2026-11-24';
+    snap.workoutWeeks[0].endDate = '2026-12-06';
+
+    const wk1Dates = [
+      '2026-11-24', // Tue
+      '2026-11-25', // Wed
+      '2026-11-26', // Thu
+      '2026-11-28', // Sat
+      '2026-12-04', // Fri
+      '2026-12-05', // Sat
+      '2026-12-06', // Sun (Recovery)
+    ];
+    const wk1Items = snap.scheduledWorkouts.filter((s) => s.weekNumber === 1);
+    wk1Items.forEach((item, idx) => {
+      item.scheduledDate = wk1Dates[idx];
+      item.dayOfWeek = getWeekdayNumberFromISO(wk1Dates[idx]);
+      item.dayName = getWeekdayNameFromISO(wk1Dates[idx]);
+    });
+
+    cloudStore.hydrateFromPayload(snap);
+
+    expect(resolveWeekPhaseAndTitle(snap.workoutWeeks[0])).toEqual({
+      phaseName: 'Foundation Block',
+      weekTitle: 'Week 1',
+    });
+
+    const calGroups = groupSessionsByCalendarWeek(wk1Items);
+    expect(calGroups).toHaveLength(2);
+    expect(calGroups[0]).toMatchObject({ startDate: '2026-11-23', endDate: '2026-11-29' });
+    expect(calGroups[1]).toMatchObject({ startDate: '2026-11-30', endDate: '2026-12-06' });
+
+    const { container } = render(
+      <MemoryRouter>
+        <UndoProvider>
+          <ProgrammePage />
+        </UndoProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: /Week 1/i }));
+
+    // Training Phase badge and Week 1 heading are separate
+    expect(screen.getByText('Foundation Block')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Week 1' })).toBeInTheDocument();
+
+    // Two Monday-Sunday calendar week sub-headers are rendered
+    expect(screen.getByText('Calendar Week 1')).toBeInTheDocument();
+    expect(screen.getByText('2026-11-23 → 2026-11-29')).toBeInTheDocument();
+    expect(screen.getByText('Calendar Week 2')).toBeInTheDocument();
+    expect(screen.getByText('2026-11-30 → 2026-12-06')).toBeInTheDocument();
+
+    // Saturday Dec 5 is Workout 3, Sunday Dec 6 is Recovery (never on Saturday Dec 5)
+    const dec5Card = screen.getByText('2026-12-05').closest('div[class*="rounded-xl"]') as HTMLElement;
+    expect(within(dec5Card).getByText(/Saturday/i)).toBeInTheDocument();
+    expect(within(dec5Card).queryByText(/0 Weight Sets · Active Rest/i)).not.toBeInTheDocument();
+
+    const dec6Card = screen.getByText('2026-12-06').closest('div[class*="rounded-xl"]') as HTMLElement;
+    expect(within(dec6Card).getByText(/Sunday/i)).toBeInTheDocument();
+    expect(within(dec6Card).getByText(/0 Weight Sets · Active Rest/i)).toBeInTheDocument();
+
+    // Full DOM sequence across both calendar weeks is strictly chronological
+    const allDates = Array.from(container.querySelectorAll('div.grid span.tabular-nums')).map(
+      (el) => el.textContent?.trim() ?? ''
+    );
+    expect(allDates).toEqual(wk1Dates);
   });
 });

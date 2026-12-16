@@ -238,22 +238,33 @@ export const handler: Handler = async (event) => {
         preMatchAdjusted: r.pre_match_adjusted,
         updatedAt: new Date(r.updated_at).toISOString(),
       })),
-      workoutWeeks: weeksRes.rows.map((r) => ({
-        id: r.id,
-        userId: r.user_id,
-        planId: r.plan_id,
-        weekNumber: r.week_number,
-        name: r.name,
-        description: r.description ?? '',
-        startDate: formatPgDateOnly(r.start_date),
-        endDate: formatPgDateOnly(r.end_date),
-        status: r.status,
-        sourceWeekId: r.source_week_id,
-        sourceTemplateId: r.source_template_id,
-        createdAt: new Date(r.created_at).toISOString(),
-        updatedAt: new Date(r.updated_at).toISOString(),
-        version: r.version,
-      })),
+      workoutWeeks: weeksRes.rows.map((r) => {
+        const rawName = String(r.name ?? `Week ${r.week_number}`);
+        const phaseMatch = rawName.match(/^Week\s+\d+\s*[—-]\s*(.+)$/i);
+        const phaseName =
+          typeof r.phase_name === 'string' && r.phase_name.trim()
+            ? r.phase_name.trim()
+            : phaseMatch
+            ? phaseMatch[1].trim()
+            : '';
+        return {
+          id: r.id,
+          userId: r.user_id,
+          planId: r.plan_id,
+          weekNumber: r.week_number,
+          name: rawName,
+          phaseName,
+          description: r.description ?? '',
+          startDate: formatPgDateOnly(r.start_date),
+          endDate: formatPgDateOnly(r.end_date),
+          status: r.status,
+          sourceWeekId: r.source_week_id,
+          sourceTemplateId: r.source_template_id,
+          createdAt: new Date(r.created_at).toISOString(),
+          updatedAt: new Date(r.updated_at).toISOString(),
+          version: r.version,
+        };
+      }),
       programmeTemplates: templatesRes.rows.map((r) => ({
         id: r.id,
         userId: r.user_id,

@@ -457,39 +457,82 @@ export const handler: Handler = async (event) => {
             existing.rows[0]
           );
         }
-        const res = await client.query(
-          `INSERT INTO workout_weeks (
-             id, user_id, plan_id, week_number, name, description,
-             start_date, end_date, status, source_week_id, source_template_id,
-             created_at, updated_at, version
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-           ON CONFLICT (id) DO UPDATE SET
-             name = EXCLUDED.name,
-             description = EXCLUDED.description,
-             start_date = EXCLUDED.start_date,
-             end_date = EXCLUDED.end_date,
-             status = EXCLUDED.status,
-             updated_at = EXCLUDED.updated_at,
-             version = workout_weeks.version + 1
-           WHERE workout_weeks.user_id = $2
-           RETURNING version`,
-          [
-            entityId,
-            auth.userId,
-            payload.planId ?? 'plan-6day-athletic',
-            payload.weekNumber,
-            payload.name,
-            payload.description ?? '',
-            payload.startDate,
-            payload.endDate,
-            payload.status ?? 'active',
-            payload.sourceWeekId ?? null,
-            payload.sourceTemplateId ?? null,
-            payload.createdAt ?? now,
-            now,
-            (expectedVersion ?? 0) + 1,
-          ]
-        );
+        const hasPhaseCol = (
+          await client.query(
+            `SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'workout_weeks' AND column_name = 'phase_name'
+             LIMIT 1`
+          )
+        ).rows.length > 0;
+        const res = hasPhaseCol
+          ? await client.query(
+              `INSERT INTO workout_weeks (
+                 id, user_id, plan_id, week_number, name, phase_name, description,
+                 start_date, end_date, status, source_week_id, source_template_id,
+                 created_at, updated_at, version
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+               ON CONFLICT (id) DO UPDATE SET
+                 name = EXCLUDED.name,
+                 phase_name = EXCLUDED.phase_name,
+                 description = EXCLUDED.description,
+                 start_date = EXCLUDED.start_date,
+                 end_date = EXCLUDED.end_date,
+                 status = EXCLUDED.status,
+                 updated_at = EXCLUDED.updated_at,
+                 version = workout_weeks.version + 1
+               WHERE workout_weeks.user_id = $2
+               RETURNING version`,
+              [
+                entityId,
+                auth.userId,
+                payload.planId ?? 'plan-6day-athletic',
+                payload.weekNumber,
+                payload.name,
+                payload.phaseName ?? '',
+                payload.description ?? '',
+                payload.startDate,
+                payload.endDate,
+                payload.status ?? 'active',
+                payload.sourceWeekId ?? null,
+                payload.sourceTemplateId ?? null,
+                payload.createdAt ?? now,
+                now,
+                (expectedVersion ?? 0) + 1,
+              ]
+            )
+          : await client.query(
+              `INSERT INTO workout_weeks (
+                 id, user_id, plan_id, week_number, name, description,
+                 start_date, end_date, status, source_week_id, source_template_id,
+                 created_at, updated_at, version
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+               ON CONFLICT (id) DO UPDATE SET
+                 name = EXCLUDED.name,
+                 description = EXCLUDED.description,
+                 start_date = EXCLUDED.start_date,
+                 end_date = EXCLUDED.end_date,
+                 status = EXCLUDED.status,
+                 updated_at = EXCLUDED.updated_at,
+                 version = workout_weeks.version + 1
+               WHERE workout_weeks.user_id = $2
+               RETURNING version`,
+              [
+                entityId,
+                auth.userId,
+                payload.planId ?? 'plan-6day-athletic',
+                payload.weekNumber,
+                payload.name,
+                payload.description ?? '',
+                payload.startDate,
+                payload.endDate,
+                payload.status ?? 'active',
+                payload.sourceWeekId ?? null,
+                payload.sourceTemplateId ?? null,
+                payload.createdAt ?? now,
+                now,
+                (expectedVersion ?? 0) + 1,
+              ]
+            );
         newVersion = res.rows[0]?.version ?? newVersion;
 
         if (Array.isArray(payload.scheduledWorkouts)) {
