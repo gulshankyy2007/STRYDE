@@ -212,4 +212,164 @@ describe('PostgreSQL Cloud Persistence, Idempotency & Optimistic Concurrency', (
     expect(blocked?.headers?.['Retry-After']).toBeTruthy();
     expect(JSON.parse(blocked?.body || '{}').error).toMatch(/Too many sign-in attempts/);
   });
+
+  it('persists UPSERT_WEEK with customExercises, UPSERT_SESSION with initialLogs/initialSets, and UPSERT_SET_RECORD cleanly', async () => {
+    const pool = await setupTestDatabase();
+    const token = await signAuthToken({
+      userId: TEST_USER_ID,
+      email: TEST_USER_EMAIL,
+      name: 'Test Athlete',
+      role: 'athlete',
+      hasAthleteAccess: true,
+    });
+    const headers = { cookie: `stryde_session=${token}` };
+
+    const wkId = `test-wk-${crypto.randomUUID()}`;
+    const swId = `test-sw-${crypto.randomUUID()}`;
+    const sessId = `test-sess2-${crypto.randomUUID()}`;
+    const logId = `test-log2-${crypto.randomUUID()}`;
+    const setId = `test-set2-${crypto.randomUUID()}`;
+
+    const wkRes = await mutateHandler(
+      makeEvent({
+        headers,
+        body: JSON.stringify({
+          opId: `op-wk-${crypto.randomUUID()}`,
+          entityType: 'workoutWeek',
+          entityId: wkId,
+          operation: 'UPSERT_WEEK',
+          payload: {
+            planId: TEST_PLAN_ID,
+            weekNumber: 99,
+            name: 'Week 99',
+            description: 'Test',
+            startDate: '2026-12-28',
+            endDate: '2027-01-03',
+            status: 'active',
+            scheduledWorkouts: [
+              {
+                id: swId,
+                planId: TEST_PLAN_ID,
+                templateId: TEST_TPL_ID,
+                templateCode: 'W1',
+                category: 'Chest',
+                weekNumber: 99,
+                dayOfWeek: 1,
+                dayName: 'Monday',
+                scheduledDate: '2026-12-28',
+                title: 'Chest & Back',
+                focusLabel: 'Power',
+                isRecoveryDay: false,
+                isPreMatch: false,
+                status: 'pending',
+                sessionId: null,
+                customExercises: [{ exerciseId: 'ex-1', name: 'Bench' }],
+              },
+            ],
+          },
+        }),
+      }),
+      dummyContext
+    );
+    expect(wkRes?.statusCode).toBe(200);
+
+    const sessRes = await mutateHandler(
+      makeEvent({
+        headers,
+        body: JSON.stringify({
+          opId: `op-sess-${crypto.randomUUID()}`,
+          entityType: 'session',
+          entityId: sessId,
+          operation: 'UPSERT_SESSION',
+          payload: {
+            scheduledWorkoutId: swId,
+            templateId: TEST_TPL_ID,
+            templateCode: 'W1',
+            category: 'Chest',
+            title: 'Chest & Back',
+            sessionSubtitle: 'Week 99 — Monday',
+            weekNumber: 99,
+            dayOfWeek: 1,
+            sessionDate: '2026-12-28',
+            status: 'in_progress',
+            isPreMatch: false,
+            prescribedSnapshot: [],
+            initialLogs: [
+              {
+                id: logId,
+                exerciseId: 'ex-1',
+                orderIndex: 1,
+                exerciseName: 'Bench Press',
+                category: 'Chest',
+                measurementType: 'weight_reps',
+                targetSets: 3,
+                targetSetsDisplay: '3',
+                targetRepsDisplay: '8-10',
+                restLabel: '90 sec',
+                workingWeightKg: 60,
+                completed: false,
+              },
+            ],
+            initialSets: [
+              {
+                id: setId,
+                exerciseLogId: logId,
+                setNumber: 1,
+                reps: null,
+                rawValue: '',
+                weightKg: 60,
+                setType: 'prescribed',
+                status: 'incomplete',
+                measurementType: 'weight_reps',
+                isCompleted: false,
+              },
+            ],
+          },
+        }),
+      }),
+      dummyContext
+    );
+    expect(sessRes?.statusCode).toBe(200);
+
+    const setRes = await mutateHandler(
+      makeEvent({
+        headers,
+        body: JSON.stringify({
+          opId: `op-set-${crypto.randomUUID()}`,
+          entityType: 'setRecord',
+          entityId: setId,
+          operation: 'UPSERT_SET_RECORD',
+          payload: {
+            exerciseLogId: logId,
+            sessionId: sessId,
+            setNumber: 1,
+            reps: 10,
+            rawValue: '10',
+            weightKg: 65,
+            setType: 'prescribed',
+            status: 'completed',
+            measurementType: 'weight_reps',
+            note: 'Clean',
+            isCompleted: true,
+          },
+        }),
+      }),
+      dummyContext
+    );
+    expect(setRes?.statusCode).toBe(200);
+
+    const dbSet = (await pool.query('SELECT reps, raw_value, weight_kg, status, note, is_completed FROM set_records WHERE id = $1', [setId])).rows[0];
+    expect(dbSet.reps).toBe(10);
+    expect(dbSet.raw_value).toBe('10');
+    expect(Number(dbSet.weight_kg)).toBe(65);
+    expect(dbSet.status).toBe('completed');
+    expect(dbSet.note).toBe('Clean');
+    expect(dbSet.is_completed).toBe(true);
+
+    // Cleanup
+    await pool.query('DELETE FROM workout_sessions WHERE id = $1', [sessId]);
+    await pool.query('DELETE FROM scheduled_workouts WHERE id = $1', [swId]);
+    await pool.query('DELETE FROM workout_weeks WHERE id = $1', [wkId]);
+    await pool.query('DELETE FROM sync_operations_log WHERE user_id = $1', [TEST_USER_ID]);
+  });
 });

@@ -58,8 +58,14 @@ export const DashboardPage: React.FC = () => {
   const nextPendingItem = scheduled.find((s) => s.status === 'pending' && !s.isRecoveryDay);
   const todayTarget = inProgressItem ?? nextPendingItem ?? scheduled[scheduled.length - 1];
 
+  const upcomingAnchorDate = todayTarget?.scheduledDate ?? '';
   const upcomingItems = scheduled
-    .filter((s) => s.id !== todayTarget?.id && (s.status === 'pending' || s.status === 'recovery'))
+    .filter(
+      (s) =>
+        s.id !== todayTarget?.id &&
+        (s.status === 'pending' ||
+          (s.status === 'recovery' && s.scheduledDate >= upcomingAnchorDate))
+    )
     .slice(0, 3);
 
   const recentSessions = sessions.slice(0, 5);
@@ -105,6 +111,8 @@ export const DashboardPage: React.FC = () => {
                   ? 'In Progress'
                   : todayTarget?.status === 'completed'
                   ? 'Latest Completed'
+                  : todayTarget?.status === 'recovery'
+                  ? 'Recovery Day'
                   : 'Next Scheduled Workout'}
               </Badge>
               {todayTarget?.isPreMatch && (

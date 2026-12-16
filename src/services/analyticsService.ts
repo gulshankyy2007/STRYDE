@@ -132,8 +132,13 @@ export function computeExerciseAnalytics(
     const volumeKg = completed.reduce((acc, s) => acc + computeSetVolumeKg(s, log), 0);
 
     let best1RM: number | null = null;
+    let sessionMaxWeight: number | null = completed.length > 0 ? log.workingWeightKg : null;
     for (const s of completed) {
-      const est = estimate1RM(getEffectiveSetWeight(s, log), s.reps);
+      const eff = getEffectiveSetWeight(s, log);
+      if (eff !== null && (sessionMaxWeight === null || eff > sessionMaxWeight)) {
+        sessionMaxWeight = eff;
+      }
+      const est = estimate1RM(eff, s.reps);
       if (est !== null && (best1RM === null || est > best1RM)) best1RM = est;
     }
 
@@ -141,7 +146,7 @@ export function computeExerciseAnalytics(
       sessionId: sess.id,
       date: sess.sessionDate,
       weekLabel: `Wk ${sess.weekNumber}`,
-      workingWeightKg: log.workingWeightKg,
+      workingWeightKg: sessionMaxWeight,
       totalReps,
       completedSets: completed.length,
       skippedSets: skipped.length,
@@ -166,7 +171,7 @@ export function computeExerciseAnalytics(
     if (p.volumeKg > 0 && (maxSessionVolumeKg === null || p.volumeKg > maxSessionVolumeKg)) {
       maxSessionVolumeKg = p.volumeKg;
     }
-    if (p.workingWeightKg !== null) {
+    if (p.completedSets > 0 && p.workingWeightKg !== null) {
       if (maxWeightKg === null || p.workingWeightKg > maxWeightKg) {
         maxWeightKg = p.workingWeightKg;
         maxRepsAtMaxWeight = p.totalReps;

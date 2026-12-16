@@ -5,12 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 import {
   addDaysISO,
   detectScheduleGapsAndDuplicates,
+  formatLocalDateISO,
   formatSessionCalendarSubtitle,
   getWeekDateRange,
   getWeekdayNameFromISO,
   getWeekdayNumberFromISO,
   sortScheduledChronologically,
 } from '../utils/calendarDate';
+import { computeExerciseAnalytics } from '../services/analyticsService';
 import { cloudStore } from '../services/cloudStore';
 import {
   createScheduledSession,
@@ -312,5 +314,113 @@ describe('Calendar Date & Weekday Consistency', () => {
       { id: 's1', scheduledDate: '2026-12-16', title: 'Workout A' },
     ]);
     expect(sameDate.map((s) => s.id)).toEqual(['s1', 's2']);
+  });
+
+  it('11. computeExerciseAnalytics excludes incomplete 0-set sessions from PRs and respects per-set weightKg', () => {
+    const res = computeExerciseAnalytics(
+      'Dumbbell Bench Press',
+      [
+        {
+          id: 's-done',
+          userId: 'u1',
+          scheduledWorkoutId: 'sw1',
+          templateId: 'tpl-w1',
+          templateCode: 'W1',
+          title: 'W1',
+          sessionSubtitle: 'Week 1',
+          weekNumber: 1,
+          dayOfWeek: 1,
+          sessionDate: '2026-12-10',
+          status: 'completed',
+          isPreMatch: false,
+          prescribedSnapshot: [],
+          startedAt: '',
+          completedAt: '',
+          updatedAt: '',
+          version: 1,
+          syncStatus: 'synced',
+        },
+        {
+          id: 's-empty',
+          userId: 'u1',
+          scheduledWorkoutId: 'sw2',
+          templateId: 'tpl-w1',
+          templateCode: 'W1',
+          title: 'W1',
+          sessionSubtitle: 'Week 2',
+          weekNumber: 2,
+          dayOfWeek: 1,
+          sessionDate: '2026-12-17',
+          status: 'in_progress',
+          isPreMatch: false,
+          prescribedSnapshot: [],
+          startedAt: '',
+          completedAt: null,
+          updatedAt: '',
+          version: 1,
+          syncStatus: 'synced',
+        },
+      ],
+      [
+        {
+          id: 'l-done',
+          sessionId: 's-done',
+          userId: 'u1',
+          exerciseId: 'ex-w1-1',
+          orderIndex: 1,
+          exerciseName: 'Dumbbell Bench Press',
+          targetSets: 1,
+          targetSetsDisplay: '1',
+          targetRepsDisplay: '8-10',
+          restLabel: '90 sec',
+          warmupWeightKg: null,
+          workingWeightKg: 20,
+          completed: true,
+          notes: '',
+          nextSessionTarget: '',
+          updatedAt: '',
+          version: 1,
+        },
+        {
+          id: 'l-empty',
+          sessionId: 's-empty',
+          userId: 'u1',
+          exerciseId: 'ex-w1-1',
+          orderIndex: 1,
+          exerciseName: 'Dumbbell Bench Press',
+          targetSets: 1,
+          targetSetsDisplay: '1',
+          targetRepsDisplay: '8-10',
+          restLabel: '90 sec',
+          warmupWeightKg: null,
+          workingWeightKg: 100, // uncompleted prefill should NOT become a PR
+          completed: false,
+          notes: '',
+          nextSessionTarget: '',
+          updatedAt: '',
+          version: 1,
+        },
+      ],
+      [
+        {
+          id: 'sr-1',
+          exerciseLogId: 'l-done',
+          sessionId: 's-done',
+          userId: 'u1',
+          setNumber: 1,
+          reps: 10,
+          rawValue: '10',
+          weightKg: 22.5,
+          isCompleted: true,
+          status: 'completed',
+          needsReview: false,
+          reviewReason: '',
+          updatedAt: '',
+        },
+      ]
+    );
+
+    expect(res.records.maxWeightKg).toBe(22.5);
+    expect(formatLocalDateISO(new Date(2026, 11, 17))).toBe('2026-12-17');
   });
 });

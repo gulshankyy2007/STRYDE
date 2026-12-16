@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
+import { formatLocalDateISO, getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
 import {
   Area,
   AreaChart,
@@ -185,7 +185,7 @@ export const HistoryAnalyticsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `stryde-workouts-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `stryde-workouts-${formatLocalDateISO()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

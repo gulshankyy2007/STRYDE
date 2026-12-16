@@ -149,11 +149,10 @@ export const handler: Handler = async (event) => {
             await client.query(
               `INSERT INTO exercise_logs (
                  id, session_id, user_id, exercise_id, order_index, exercise_name,
-                 category, measurement_type, target_sets, target_sets_display,
-                 target_reps_display, target_min_reps, target_max_reps, is_per_side,
-                 is_bodyweight, rest_label, warmup_weight_kg, working_weight_kg,
+                 category, measurement_type, description, target_sets, target_sets_display,
+                 target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
                  completed, notes, next_session_target, updated_at
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                ON CONFLICT (id) DO NOTHING`,
               [
                 l.id,
@@ -164,13 +163,10 @@ export const handler: Handler = async (event) => {
                 l.exerciseName,
                 l.category ?? 'Custom',
                 l.measurementType ?? 'weight_reps',
+                l.description ?? '',
                 l.targetSets,
                 l.targetSetsDisplay,
                 l.targetRepsDisplay,
-                l.targetMinReps ?? null,
-                l.targetMaxReps ?? null,
-                Boolean(l.isPerSide),
-                Boolean(l.isBodyweight),
                 l.restLabel,
                 l.warmupWeightKg ?? null,
                 l.workingWeightKg ?? null,
@@ -184,12 +180,20 @@ export const handler: Handler = async (event) => {
         }
         if (Array.isArray(payload.initialSets)) {
           for (const s of payload.initialSets as Record<string, unknown>[]) {
+            const isComp = Boolean(s.isCompleted ?? s.completed);
+            const rawStatus = typeof s.status === 'string' ? s.status : '';
+            const safeStatus =
+              rawStatus === 'completed' || rawStatus === 'skipped' || rawStatus === 'incomplete'
+                ? rawStatus
+                : isComp
+                ? 'completed'
+                : 'incomplete';
             await client.query(
               `INSERT INTO set_records (
-                 id, exercise_log_id, session_id, user_id, set_number, reps_numeric,
-                 raw_reps, weight_kg, duration_seconds, status, notes, is_additional,
-                 needs_review, review_reason, completed, updated_at
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                 id, exercise_log_id, session_id, user_id, set_number, reps,
+                 raw_value, weight_kg, duration_seconds, set_type, status, measurement_type,
+                 note, is_completed, needs_review, review_reason, updated_at
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
                ON CONFLICT (id) DO NOTHING`,
               [
                 s.id,
@@ -197,16 +201,17 @@ export const handler: Handler = async (event) => {
                 entityId,
                 auth.userId,
                 s.setNumber,
-                s.repsNumeric ?? null,
-                s.rawReps ?? '',
+                s.reps ?? s.repsNumeric ?? null,
+                s.rawValue ?? s.rawReps ?? '',
                 s.weightKg ?? null,
                 s.durationSeconds ?? null,
-                s.status ?? 'pending',
-                s.notes ?? '',
-                Boolean(s.isAdditional),
+                s.setType ?? (s.isAdditional ? 'additional' : 'prescribed'),
+                safeStatus,
+                s.measurementType ?? 'weight_reps',
+                s.note ?? s.notes ?? '',
+                isComp,
                 Boolean(s.needsReview),
                 s.reviewReason ?? '',
-                Boolean(s.completed),
                 now,
               ]
             );
@@ -232,16 +237,16 @@ export const handler: Handler = async (event) => {
         await client.query(
           `INSERT INTO exercise_logs (
              id, session_id, user_id, exercise_id, order_index, exercise_name,
-             category, measurement_type, target_sets, target_sets_display,
-             target_reps_display, target_min_reps, target_max_reps, is_per_side,
-             is_bodyweight, rest_label, warmup_weight_kg, working_weight_kg,
+             category, measurement_type, description, target_sets, target_sets_display,
+             target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
              completed, notes, next_session_target, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
            ON CONFLICT (id) DO UPDATE SET
              order_index = EXCLUDED.order_index,
              exercise_name = EXCLUDED.exercise_name,
              category = EXCLUDED.category,
              measurement_type = EXCLUDED.measurement_type,
+             description = EXCLUDED.description,
              target_sets = EXCLUDED.target_sets,
              target_sets_display = EXCLUDED.target_sets_display,
              target_reps_display = EXCLUDED.target_reps_display,
@@ -262,13 +267,10 @@ export const handler: Handler = async (event) => {
             payload.exerciseName,
             payload.category ?? 'Custom',
             payload.measurementType ?? 'weight_reps',
+            payload.description ?? '',
             payload.targetSets,
             payload.targetSetsDisplay,
             payload.targetRepsDisplay,
-            payload.targetMinReps ?? null,
-            payload.targetMaxReps ?? null,
-            Boolean(payload.isPerSide),
-            Boolean(payload.isBodyweight),
             payload.restLabel,
             payload.warmupWeightKg ?? null,
             payload.workingWeightKg ?? null,
@@ -280,12 +282,20 @@ export const handler: Handler = async (event) => {
         );
         if (Array.isArray(payload.initialSets)) {
           for (const s of payload.initialSets as Record<string, unknown>[]) {
+            const isComp = Boolean(s.isCompleted ?? s.completed);
+            const rawStatus = typeof s.status === 'string' ? s.status : '';
+            const safeStatus =
+              rawStatus === 'completed' || rawStatus === 'skipped' || rawStatus === 'incomplete'
+                ? rawStatus
+                : isComp
+                ? 'completed'
+                : 'incomplete';
             await client.query(
               `INSERT INTO set_records (
-                 id, exercise_log_id, session_id, user_id, set_number, reps_numeric,
-                 raw_reps, weight_kg, duration_seconds, status, notes, is_additional,
-                 needs_review, review_reason, completed, updated_at
-               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                 id, exercise_log_id, session_id, user_id, set_number, reps,
+                 raw_value, weight_kg, duration_seconds, set_type, status, measurement_type,
+                 note, is_completed, needs_review, review_reason, updated_at
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
                ON CONFLICT (id) DO NOTHING`,
               [
                 s.id,
@@ -293,16 +303,17 @@ export const handler: Handler = async (event) => {
                 payload.sessionId,
                 auth.userId,
                 s.setNumber,
-                s.repsNumeric ?? null,
-                s.rawReps ?? '',
+                s.reps ?? s.repsNumeric ?? null,
+                s.rawValue ?? s.rawReps ?? '',
                 s.weightKg ?? null,
                 s.durationSeconds ?? null,
-                s.status ?? 'pending',
-                s.notes ?? '',
-                Boolean(s.isAdditional),
+                s.setType ?? (s.isAdditional ? 'additional' : 'prescribed'),
+                safeStatus,
+                s.measurementType ?? 'weight_reps',
+                s.note ?? s.notes ?? '',
+                isComp,
                 Boolean(s.needsReview),
                 s.reviewReason ?? '',
-                Boolean(s.completed),
                 now,
               ]
             );
@@ -312,24 +323,33 @@ export const handler: Handler = async (event) => {
         await client.query('DELETE FROM set_records WHERE exercise_log_id = $1 AND user_id = $2', [entityId, auth.userId]);
         await client.query('DELETE FROM exercise_logs WHERE id = $1 AND user_id = $2', [entityId, auth.userId]);
       } else if (operation === 'UPSERT_SET_RECORD') {
+        const isComp = Boolean(payload.isCompleted ?? payload.completed);
+        const rawStatus = typeof payload.status === 'string' ? payload.status : '';
+        const safeStatus =
+          rawStatus === 'completed' || rawStatus === 'skipped' || rawStatus === 'incomplete'
+            ? rawStatus
+            : isComp
+            ? 'completed'
+            : 'incomplete';
         await client.query(
           `INSERT INTO set_records (
-             id, exercise_log_id, session_id, user_id, set_number, reps_numeric,
-             raw_reps, weight_kg, duration_seconds, status, notes, is_additional,
-             needs_review, review_reason, completed, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+             id, exercise_log_id, session_id, user_id, set_number, reps,
+             raw_value, weight_kg, duration_seconds, set_type, status, measurement_type,
+             note, is_completed, needs_review, review_reason, updated_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
            ON CONFLICT (id) DO UPDATE SET
              set_number = EXCLUDED.set_number,
-             reps_numeric = EXCLUDED.reps_numeric,
-             raw_reps = EXCLUDED.raw_reps,
+             reps = EXCLUDED.reps,
+             raw_value = EXCLUDED.raw_value,
              weight_kg = EXCLUDED.weight_kg,
              duration_seconds = EXCLUDED.duration_seconds,
+             set_type = EXCLUDED.set_type,
              status = EXCLUDED.status,
-             notes = EXCLUDED.notes,
-             is_additional = EXCLUDED.is_additional,
+             measurement_type = EXCLUDED.measurement_type,
+             note = EXCLUDED.note,
+             is_completed = EXCLUDED.is_completed,
              needs_review = EXCLUDED.needs_review,
              review_reason = EXCLUDED.review_reason,
-             completed = EXCLUDED.completed,
              updated_at = EXCLUDED.updated_at
            WHERE set_records.user_id = $4`,
           [
@@ -338,16 +358,17 @@ export const handler: Handler = async (event) => {
             payload.sessionId,
             auth.userId,
             payload.setNumber,
-            payload.repsNumeric ?? null,
-            payload.rawReps ?? '',
+            payload.reps ?? payload.repsNumeric ?? null,
+            payload.rawValue ?? payload.rawReps ?? '',
             payload.weightKg ?? null,
             payload.durationSeconds ?? null,
-            payload.status ?? 'pending',
-            payload.notes ?? '',
-            Boolean(payload.isAdditional),
+            payload.setType ?? (payload.isAdditional ? 'additional' : 'prescribed'),
+            safeStatus,
+            payload.measurementType ?? 'weight_reps',
+            payload.note ?? payload.notes ?? '',
+            isComp,
             Boolean(payload.needsReview),
             payload.reviewReason ?? '',
-            Boolean(payload.completed),
             now,
           ]
         );
@@ -382,7 +403,7 @@ export const handler: Handler = async (event) => {
           `INSERT INTO scheduled_workouts (
              id, user_id, plan_id, week_id, template_id, template_code, category,
              week_number, day_of_week, day_name, scheduled_date, title, focus_label,
-             is_recovery_day, is_pre_match, status, session_id, custom_exercises_json, updated_at
+             is_recovery_day, is_pre_match, status, session_id, custom_exercises, updated_at
            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19)
            ON CONFLICT (id) DO UPDATE SET
              day_of_week = EXCLUDED.day_of_week,
@@ -395,7 +416,7 @@ export const handler: Handler = async (event) => {
              is_pre_match = EXCLUDED.is_pre_match,
              status = EXCLUDED.status,
              session_id = EXCLUDED.session_id,
-             custom_exercises_json = EXCLUDED.custom_exercises_json,
+             custom_exercises = EXCLUDED.custom_exercises,
              updated_at = EXCLUDED.updated_at
            WHERE scheduled_workouts.user_id = $2`,
           [
@@ -477,7 +498,7 @@ export const handler: Handler = async (event) => {
               `INSERT INTO scheduled_workouts (
                  id, user_id, plan_id, week_id, template_id, template_code, category,
                  week_number, day_of_week, day_name, scheduled_date, title, focus_label,
-                 is_recovery_day, is_pre_match, status, session_id, custom_exercises_json, updated_at
+                 is_recovery_day, is_pre_match, status, session_id, custom_exercises, updated_at
                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19)
                ON CONFLICT (id) DO NOTHING`,
               [
@@ -505,16 +526,25 @@ export const handler: Handler = async (event) => {
           }
         }
       } else if (operation === 'DELETE_WEEK') {
+        const weekRes = await client.query(
+          'SELECT week_number FROM workout_weeks WHERE id = $1 AND user_id = $2',
+          [entityId, auth.userId]
+        );
+        const weekNum = weekRes.rows[0]?.week_number ?? null;
         const linked = await client.query(
           `SELECT COUNT(*)::int AS cnt FROM workout_sessions ws
            JOIN scheduled_workouts sw ON sw.session_id = ws.id
-           WHERE sw.week_id = $1 AND ws.user_id = $2`,
-          [entityId, auth.userId]
+           WHERE (sw.week_id = $1 OR ($3::int IS NOT NULL AND sw.week_number = $3))
+             AND ws.user_id = $2`,
+          [entityId, auth.userId, weekNum]
         );
         if ((linked.rows[0]?.cnt ?? 0) > 0) {
           throw new Error('Cannot delete a week with recorded workout sessions; archive it instead.');
         }
-        await client.query('DELETE FROM scheduled_workouts WHERE week_id = $1 AND user_id = $2', [entityId, auth.userId]);
+        await client.query(
+          'DELETE FROM scheduled_workouts WHERE (week_id = $1 OR ($3::int IS NOT NULL AND week_number = $3)) AND user_id = $2',
+          [entityId, auth.userId, weekNum]
+        );
         await client.query('DELETE FROM workout_weeks WHERE id = $1 AND user_id = $2', [entityId, auth.userId]);
       } else if (operation === 'UPSERT_LIBRARY_EXERCISE') {
         await client.query(
