@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { Pool } from 'pg';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import { buildPgSslConfig } from './pgSsl.mjs';
 
 if (fs.existsSync('.env')) {
   for (const line of fs.readFileSync('.env', 'utf8').split('\n')) {
@@ -27,7 +28,7 @@ if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
+  ssl: buildPgSslConfig(process.env.DATABASE_URL, process.env),
 });
 
 async function main() {

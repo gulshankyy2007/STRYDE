@@ -1,20 +1,28 @@
 // @vitest-environment node
-import { beforeAll, describe, expect, it } from 'vitest';
-import fs from 'node:fs';
-import { signAuthToken } from '../../netlify/functions/_lib/auth';
-import { getPool } from '../../netlify/functions/_lib/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import { hashPassword, signAuthToken } from '../../netlify/functions/_lib/auth';
+import { setupTestDatabase } from './testDb';
 
-beforeAll(() => {
-  if (fs.existsSync('.env')) {
-    for (const line of fs.readFileSync('.env', 'utf8').split('\n')) {
-      const t = line.trim();
-      if (!t || t.startsWith('#')) continue;
-      const eq = t.indexOf('=');
-      if (eq > 0 && !process.env[t.slice(0, eq).trim()]) {
-        process.env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
-      }
-    }
-  }
+const TEST_ATH_ID = `test-sec-ath-${crypto.randomUUID()}`;
+const TEST_ATH_EMAIL = `test-sec-ath-${Date.now()}@stryde.test`;
+const TEST_ADM_ID = `test-sec-adm-${crypto.randomUUID()}`;
+const TEST_ADM_EMAIL = `test-sec-adm-${Date.now()}@stryde.test`;
+
+beforeAll(async () => {
+  const pool = await setupTestDatabase();
+  const pwHash = await hashPassword('test-pass-1234');
+  await pool.query(
+    `INSERT INTO users (id, name, email, password_hash, role, status, has_athlete_access)
+     VALUES ($1, 'Test Athlete', $2, $3, 'athlete', 'active', TRUE),
+            ($4, 'Test Admin', $5, $3, 'admin', 'active', FALSE)`,
+    [TEST_ATH_ID, TEST_ATH_EMAIL, pwHash, TEST_ADM_ID, TEST_ADM_EMAIL]
+  );
+});
+
+afterAll(async () => {
+  const pool = await setupTestDatabase();
+  await pool.query('DELETE FROM users WHERE id IN ($1, $2)', [TEST_ATH_ID, TEST_ADM_ID]);
 });
 import { handler as sessionsHandler } from '../../netlify/functions/sessions';
 import { handler as mutateHandler } from '../../netlify/functions/mutate';
@@ -55,13 +63,10 @@ describe('STRYDE Server API Authorization & Role Isolation', () => {
   });
 
   it('11. Athlete cannot access administrator functionality (403 Forbidden)', async () => {
-    process.env.JWT_SECRET = 'test-vitest-jwt-secret-key-2026';
-    const athRes = await getPool().query("SELECT id, email, name FROM users WHERE role = 'athlete' LIMIT 1");
-    const ath = athRes.rows[0];
     const athleteToken = await signAuthToken({
-      userId: ath.id,
-      email: ath.email,
-      name: ath.name,
+      userId: TEST_ATH_ID,
+      email: TEST_ATH_EMAIL,
+      name: 'Test Athlete',
       role: 'athlete',
     });
     const res = await adminUsersHandler(
@@ -75,11 +80,10 @@ describe('STRYDE Server API Authorization & Role Isolation', () => {
   });
 
   it('12. Administrator token passes admin role verification', async () => {
-    process.env.JWT_SECRET = 'test-vitest-jwt-secret-key-2026';
     const adminToken = await signAuthToken({
-      userId: 'admin-0df92d06-8405-4501-801b-5ac14d70396a',
-      email: 'admin@stryde.fit',
-      name: 'STRYDE Admin',
+      userId: TEST_ADM_ID,
+      email: TEST_ADM_EMAIL,
+      name: 'Test Admin',
       role: 'admin',
     });
     const res = await adminUsersHandler(

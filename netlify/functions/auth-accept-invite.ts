@@ -11,6 +11,20 @@ import {
 } from './_lib/auth';
 import { recordAuditEvent } from './_lib/audit';
 import { getPool, withTransaction } from './_lib/db';
+import {
+  checkRateLimit,
+  clearRateLimit,
+  extractClientIp,
+  hashRateKey,
+  rateLimitResponse,
+  recordRateLimitFailure,
+} from './_lib/rateLimit';
+
+const INVITE_IP_POLICY = {
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 10,
+  blockDurationMs: 15 * 60 * 1000,
+};
 
 const acceptInviteSchema = z.object({
   token: z.string().min(16),
@@ -22,17 +36,29 @@ export const handler: Handler = async (event) => {
     return jsonResponse(405, { error: 'Method not allowed' });
   }
 
-  const parsed = acceptInviteSchema.safeParse(JSON.parse(event.body || '{}'));
-  if (!parsed.success) {
-    return jsonResponse(400, {
-      error: 'Password must be at least 8 characters and a valid invitation token is required.',
-    });
-  }
-
-  const { token, password } = parsed.data;
-  const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-
   try {
+    const pool = getPool();
+    const clientIp = extractClientIp(event.headers);
+    const ipKey = hashRateKey('invite:ip', clientIp);
+    const limit = await checkRateLimit(pool, ipKey, INVITE_IP_POLICY);
+    if (!limit.allowed) {
+      return rateLimitResponse(
+        limit.retryAfterSeconds,
+        'Too many invitation attempts. Please try again later.'
+      );
+    }
+
+    const parsed = acceptInviteSchema.safeParse(JSON.parse(event.body || '{}'));
+    if (!parsed.success) {
+      await recordRateLimitFailure(pool, ipKey, INVITE_IP_POLICY);
+      return jsonResponse(400, {
+        error: 'Password must be at least 8 characters and a valid invitation token is required.',
+      });
+    }
+
+    const { token, password } = parsed.data;
+    const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
+
     const result = await withTransaction(async (client) => {
       const invRes = await client.query(
         `SELECT i.id AS invite_id, i.user_id, i.purpose, i.expires_at, i.used_at, i.revoked_at,
@@ -88,11 +114,12 @@ export const handler: Handler = async (event) => {
     });
 
     if ('error' in result) {
+      await recordRateLimitFailure(pool, ipKey, INVITE_IP_POLICY);
       return jsonResponse(result.status, { error: result.error });
     }
 
+    await clearRateLimit(pool, ipKey);
     const u = result.user;
-    const pool = getPool();
     const roleContext: 'athlete' | 'admin' = u.role === 'admin' ? 'admin' : 'athlete';
     const hasAthleteAccess = Boolean(u.has_athlete_access || u.role === 'athlete');
     const sessionId = await createServerSession(

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { Pool } from 'pg';
 import bcrypt from 'bcryptjs';
+import { buildPgSslConfig } from './pgSsl.mjs';
 import {
   buildInitialLibrary,
   buildInitialProgrammeTemplates,
@@ -24,7 +25,7 @@ if (fs.existsSync('.env')) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
+  ssl: buildPgSslConfig(process.env.DATABASE_URL, process.env),
 });
 
 async function main() {

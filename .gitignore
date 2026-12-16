@@ -26,6 +26,7 @@ dist-ssr
 # Local development database & env
 .local-pg/
 .env
+.env.test
 .netlify-local-fn/
 
 # Private athlete workbook seed & reconciliation docs

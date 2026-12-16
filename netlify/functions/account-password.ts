@@ -9,30 +9,25 @@ import {
 } from './_lib/auth';
 import { recordAuditEvent } from './_lib/audit';
 import { getPool } from './_lib/db';
+import {
+  checkRateLimit,
+  clearRateLimit,
+  hashRateKey,
+  rateLimitResponse,
+  recordRateLimitFailure,
+} from './_lib/rateLimit';
+
+const PASSWORD_CHANGE_POLICY = {
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 5,
+  blockDurationMs: 15 * 60 * 1000,
+};
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8).max(128),
   confirmPassword: z.string().min(1),
 });
-
-// Simple per-user sliding window rate limiter (max 5 failed/change attempts per 15 min)
-const attemptWindow = new Map<string, number[]>();
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 5;
-
-function checkRateLimit(userId: string): boolean {
-  const now = Date.now();
-  const recent = (attemptWindow.get(userId) ?? []).filter((ts) => now - ts < WINDOW_MS);
-  attemptWindow.set(userId, recent);
-  return recent.length < MAX_ATTEMPTS;
-}
-
-function recordAttempt(userId: string) {
-  const recent = attemptWindow.get(userId) ?? [];
-  recent.push(Date.now());
-  attemptWindow.set(userId, recent);
-}
 
 export const handler: Handler = async (event) => {
   const pool = getPool();
@@ -100,8 +95,13 @@ export const handler: Handler = async (event) => {
     return jsonResponse(405, { error: 'Method not allowed' });
   }
 
-  if (!checkRateLimit(session.userId)) {
-    return jsonResponse(429, { error: 'Too many password change attempts. Please wait 15 minutes.' });
+  const pwdRateKey = hashRateKey('pwd:user', session.userId);
+  const limit = await checkRateLimit(pool, pwdRateKey, PASSWORD_CHANGE_POLICY);
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfterSeconds,
+      'Too many password change attempts. Please wait 15 minutes.'
+    );
   }
 
   const parsed = changePasswordSchema.safeParse(JSON.parse(event.body || '{}'));
@@ -130,7 +130,7 @@ export const handler: Handler = async (event) => {
 
     const valid = await verifyPassword(currentPassword, userRes.rows[0].password_hash);
     if (!valid) {
-      recordAttempt(session.userId);
+      await recordRateLimitFailure(pool, pwdRateKey, PASSWORD_CHANGE_POLICY);
       await recordAuditEvent(pool, {
         actorId: session.userId,
         actorEmail: session.email,
@@ -143,6 +143,8 @@ export const handler: Handler = async (event) => {
       });
       return jsonResponse(403, { error: 'Current password is incorrect.' });
     }
+
+    await clearRateLimit(pool, pwdRateKey);
 
     const nextHash = await hashPassword(newPassword);
     await pool.query(
