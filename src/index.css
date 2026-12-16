@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bg: #0D0E10;
+  --color-surface: #15171B;
+  --color-surface-elevated: #1C1F25;
+  --color-border: #262A32;
+  --color-border-strong: #343A46;
+  --color-text: #F4F5F7;
+  --color-muted: #9CA3AF;
+  --color-accent: #C4F82A;
+  --color-accent-fg: #0D0E10;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --color-info: #38BDF8;
+}
+
+:root {
+  color-scheme: dark;
+  accent-color: #C4F82A;
+  --target-size: 24px;
+  --scrollbar-track: #15171B;
+  --scrollbar-thumb: #323741;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html {
+  background-color: #0D0E10;
+  color: #F4F5F7;
+  font-family: var(--font-sans);
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: #0D0E10;
+  color: #F4F5F7;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* Editorial typography hierarchy: Space Grotesk for brand & major headings, Inter for UI & exercise names */
+h1, h2, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+h3, h4 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Global accessible focus ring */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #C4F82A;
+  outline-offset: 2px;
+}
+
+/* Touch-friendly minimum height on coarse pointers */
+@media (pointer: coarse) {
+  :where(button, select, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+    min-block-size: var(--target-size);
+  }
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean number input spin button removal */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Responsive desktop table wrapper */
+.stryde-table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #262A32;
+  background-color: #15171B;
+}
+
+.stryde-table-wrapper table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.stryde-table-wrapper thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: #1C1F25;
+}
+
+.stryde-table-wrapper tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: #15171B;
+}
+
+.stryde-table-wrapper thead th:first-child {
+  z-index: 3;
+  inset-inline-start: 0;
+}
