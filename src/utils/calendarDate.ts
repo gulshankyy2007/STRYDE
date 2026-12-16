@@ -71,7 +71,14 @@ export function formatSessionCalendarSubtitle(
   rawSubtitle?: string
 ): string {
   const weekday = getWeekdayNameFromISO(sessionDate);
-  if (!rawSubtitle || /^Week\s+\d+\s+[—-]\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i.test(rawSubtitle)) {
+  const match = rawSubtitle?.match(
+    /^Week\s+\d+\s+[—-]\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(.*)$/i
+  );
+  if (match) {
+    const trailing = match[1] ?? '';
+    return `Week ${weekNumber} — ${weekday}${trailing}`;
+  }
+  if (!rawSubtitle) {
     return `Week ${weekNumber} — ${weekday}${isPreMatch ? ' (Pre-Match Protocol)' : ''}`;
   }
   return rawSubtitle;

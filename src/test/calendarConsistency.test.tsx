@@ -18,6 +18,7 @@ import {
   duplicateWeek,
 } from '../services/programmeRepository';
 import { ProgrammePage } from '../pages/ProgrammePage';
+import { STANDARD_WEEKLY_SCHEDULE } from '../data/workbookSeed';
 import { UndoProvider } from '../components/ui/UndoProvider';
 import { seedCloudStoreForTest } from './testSeedHelper';
 
@@ -289,9 +290,27 @@ describe('Calendar Date & Weekday Consistency', () => {
     }
     expect(screen.getByText(/2026-12-09 → 2026-12-16/)).toBeInTheDocument();
 
-    // Template weekday in sessionSubtitle must be normalized to actual calendar weekday
+    // Template weekday in sessionSubtitle must be normalized to actual calendar weekday while preserving focus parenthetical
     expect(
-      formatSessionCalendarSubtitle(2, '2026-12-09', false, 'Week 2 — Monday')
-    ).toBe('Week 2 — Wednesday');
+      formatSessionCalendarSubtitle(2, '2026-12-09', false, 'Week 2 — Monday (Upper Power & Overload)')
+    ).toBe('Week 2 — Wednesday (Upper Power & Overload)');
+
+    // Workbook 7-day weekly split structure check
+    expect(STANDARD_WEEKLY_SCHEDULE.map((d) => [d.dayName, d.templateCode, d.isPreMatch, d.isRecovery])).toEqual([
+      ['Monday', 'W1', false, false],
+      ['Tuesday', 'W2', false, false],
+      ['Wednesday', 'W3', false, false],
+      ['Thursday', 'W1', false, false],
+      ['Friday', 'W2', false, false],
+      ['Saturday', 'W3', true, false],
+      ['Sunday', 'RECOVERY', false, true],
+    ]);
+
+    // Deterministic tie-breaker for multiple sessions sharing the same date
+    const sameDate = sortScheduledChronologically([
+      { id: 's2', scheduledDate: '2026-12-16', title: 'Workout B' },
+      { id: 's1', scheduledDate: '2026-12-16', title: 'Workout A' },
+    ]);
+    expect(sameDate.map((s) => s.id)).toEqual(['s1', 's2']);
   });
 });

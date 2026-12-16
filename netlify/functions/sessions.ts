@@ -133,13 +133,14 @@ export const handler: Handler = async (event) => {
         const sessionDate = formatPgDateOnly(r.session_date);
         const derived = getIsoWeekdayFromDateOnly(sessionDate);
         const rawSubtitle = r.session_subtitle ?? '';
-        const sessionSubtitle =
-          !rawSubtitle ||
-          /^Week\s+\d+\s+[—-]\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i.test(
-            rawSubtitle
-          )
-            ? `Week ${r.week_number} — ${derived.dayName}${r.is_pre_match ? ' (Pre-Match Protocol)' : ''}`
-            : rawSubtitle;
+        const subtitleMatch = rawSubtitle.match(
+          /^Week\s+\d+\s+[—-]\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(.*)$/i
+        );
+        const sessionSubtitle = subtitleMatch
+          ? `Week ${r.week_number} — ${derived.dayName}${subtitleMatch[1] ?? ''}`
+          : !rawSubtitle
+          ? `Week ${r.week_number} — ${derived.dayName}${r.is_pre_match ? ' (Pre-Match Protocol)' : ''}`
+          : rawSubtitle;
         return {
           id: r.id,
           userId: r.user_id,
