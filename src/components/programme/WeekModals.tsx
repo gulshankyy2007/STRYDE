@@ -484,22 +484,6 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-[#9CA3AF]">Day</label>
-              <select
-                value={dayOfWeek}
-                onChange={(e) => setDayOfWeek(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
-              >
-                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
-                  (d, idx) => (
-                    <option key={d} value={idx + 1}>
-                      {d}
-                    </option>
-                  )
-                )}
-              </select>
-            </div>
-            <div className="space-y-1">
               <label className="text-xs font-medium text-[#9CA3AF]">Date</label>
               <input
                 type="date"
@@ -508,6 +492,12 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 onChange={(e) => setScheduledDate(e.target.value)}
                 className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7] tabular-nums"
               />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#9CA3AF]">Calendar Weekday</label>
+              <div className="w-full rounded-lg border border-[#262A32] bg-[#121418] px-3 py-2 text-sm font-medium text-[#C4F82A]">
+                {scheduledDate ? getWeekdayNameFromISO(scheduledDate) : '—'}
+              </div>
             </div>
           </div>
 

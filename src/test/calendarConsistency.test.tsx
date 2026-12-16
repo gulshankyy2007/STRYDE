@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import {
   addDaysISO,
   detectScheduleGapsAndDuplicates,
+  formatSessionCalendarSubtitle,
   getWeekDateRange,
   getWeekdayNameFromISO,
   getWeekdayNumberFromISO,
@@ -202,5 +203,95 @@ describe('Calendar Date & Weekday Consistency', () => {
     expect(within(card).getByText(/Thursday/i)).toBeInTheDocument();
     expect(within(card).queryByText(/^Monday/i)).not.toBeInTheDocument();
     expect(within(card).getByText('Completed')).toBeInTheDocument();
+  });
+
+  it('10. exact Week 1 & Week 2 production DOM card order and template-vs-calendar subtitle', async () => {
+    const user = userEvent.setup();
+    seedCloudStoreForTest();
+    const snap = cloudStore.getSnapshot();
+
+    const wk1DatesScrambled = [
+      { date: '2026-11-23', dayOfWeek: 1 },
+      { date: '2026-11-24', dayOfWeek: 2 },
+      { date: '2026-11-25', dayOfWeek: 3 },
+      { date: '2026-12-03', dayOfWeek: 4 },
+      { date: '2026-11-27', dayOfWeek: 5 },
+      { date: '2026-12-04', dayOfWeek: 5 },
+      { date: '2026-12-05', dayOfWeek: 6 },
+    ];
+    const wk2DatesScrambled = [
+      { date: '2026-12-14', dayOfWeek: 1 },
+      { date: '2026-12-15', dayOfWeek: 2 },
+      { date: '2026-12-09', dayOfWeek: 3 },
+      { date: '2026-12-16', dayOfWeek: 3 },
+      { date: '2026-12-10', dayOfWeek: 4 },
+      { date: '2026-12-11', dayOfWeek: 5 },
+      { date: '2026-12-13', dayOfWeek: 7 },
+    ];
+
+    const wk1Items = snap.scheduledWorkouts.filter((s) => s.weekNumber === 1);
+    const wk2Items = snap.scheduledWorkouts.filter((s) => s.weekNumber === 2);
+    wk1Items.forEach((item, idx) => {
+      item.scheduledDate = wk1DatesScrambled[idx].date;
+      item.dayOfWeek = wk1DatesScrambled[idx].dayOfWeek;
+      item.dayName = 'Monday'; // deliberately wrong template slot label
+    });
+    wk2Items.forEach((item, idx) => {
+      item.scheduledDate = wk2DatesScrambled[idx].date;
+      item.dayOfWeek = wk2DatesScrambled[idx].dayOfWeek;
+      item.dayName = 'Monday';
+    });
+
+    cloudStore.hydrateFromPayload(snap);
+
+    const { container } = render(
+      <MemoryRouter>
+        <UndoProvider>
+          <ProgrammePage />
+        </UndoProvider>
+      </MemoryRouter>
+    );
+
+    const extractRenderedDates = () => {
+      const grid = container.querySelector('div.grid.grid-cols-1.md\\:grid-cols-2.xl\\:grid-cols-3');
+      expect(grid).toBeTruthy();
+      const dateEls = Array.from(grid!.querySelectorAll('span.tabular-nums'));
+      return dateEls.map((el) => el.textContent?.trim() ?? '');
+    };
+
+    // Switch to Week 1 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Week 1/i }));
+    expect(extractRenderedDates()).toEqual([
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+      '2026-11-27',
+      '2026-12-03',
+      '2026-12-04',
+      '2026-12-05',
+    ]);
+    expect(screen.getByText(/2026-11-23 → 2026-12-05/)).toBeInTheDocument();
+
+    // Switch to Week 2 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Week 2/i }));
+    const wk2Rendered = extractRenderedDates();
+    expect(wk2Rendered).toEqual([
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+    ]);
+    for (let i = 1; i < wk2Rendered.length; i++) {
+      expect(wk2Rendered[i - 1] <= wk2Rendered[i]).toBe(true);
+    }
+    expect(screen.getByText(/2026-12-09 → 2026-12-16/)).toBeInTheDocument();
+
+    // Template weekday in sessionSubtitle must be normalized to actual calendar weekday
+    expect(
+      formatSessionCalendarSubtitle(2, '2026-12-09', false, 'Week 2 — Monday')
+    ).toBe('Week 2 — Wednesday');
   });
 });

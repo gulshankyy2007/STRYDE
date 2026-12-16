@@ -15,6 +15,7 @@ import {
   addDaysISO,
   getWeekdayNameFromISO,
   getWeekdayNumberFromISO,
+  sortScheduledChronologically,
 } from '../utils/calendarDate';
 
 export type WeekCopyMode =
@@ -280,9 +281,9 @@ export async function buildWeekCopyPreview(
       : optionsOrSourceWeek;
   const snap = cloudStore.getSnapshot();
   const destWeekNum = getNextWeekNumber();
-  const sourceScheds = snap.scheduledWorkouts
-    .filter((s) => s.weekNumber === options.sourceWeekNumber)
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  const sourceScheds = sortScheduledChronologically(
+    snap.scheduledWorkouts.filter((s) => s.weekNumber === options.sourceWeekNumber)
+  );
 
   const selected =
     options.mode === 'selected_sessions' && options.selectedScheduledIds
@@ -331,9 +332,9 @@ export async function duplicateWeek(
   const destWeekNum = getNextWeekNumber();
   const now = new Date().toISOString();
   const sourceWeek = snap.workoutWeeks.find((w) => w.weekNumber === options.sourceWeekNumber);
-  const sourceScheds = snap.scheduledWorkouts
-    .filter((s) => s.weekNumber === options.sourceWeekNumber)
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  const sourceScheds = sortScheduledChronologically(
+    snap.scheduledWorkouts.filter((s) => s.weekNumber === options.sourceWeekNumber)
+  );
 
   const selected =
     options.mode === 'selected_sessions' && options.selectedScheduledIds
@@ -575,9 +576,9 @@ export async function saveWeekAsTemplate(
   input: { name: string; description: string }
 ): Promise<ProgrammeTemplate> {
   const snap = cloudStore.getSnapshot();
-  const scheds = snap.scheduledWorkouts
-    .filter((s) => s.weekNumber === weekNumber)
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  const scheds = sortScheduledChronologically(
+    snap.scheduledWorkouts.filter((s) => s.weekNumber === weekNumber)
+  );
 
   const now = new Date().toISOString();
   const days: ProgrammeTemplateDay[] = [];

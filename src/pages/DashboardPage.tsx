@@ -13,7 +13,7 @@ import {
 import { useCloudStore } from '../services/cloudStore';
 import { computeDashboardMetrics } from '../services/analyticsService';
 import { startSessionFromSchedule } from '../services/workoutRepository';
-import { getWeekdayNameFromISO } from '../utils/calendarDate';
+import { getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
 import { Badge, Button, Card, PageHeader } from '../components/ui/primitives';
 
 export const DashboardPage: React.FC = () => {
@@ -29,7 +29,7 @@ export const DashboardPage: React.FC = () => {
   } = useCloudStore();
 
   const athleteName = user?.name || 'Athlete';
-  const scheduled = [...scheduledWorkouts].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  const scheduled = sortScheduledChronologically(scheduledWorkouts);
   const sessions = [...workoutSessions].sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
 
   if (loading && !hydrated) {

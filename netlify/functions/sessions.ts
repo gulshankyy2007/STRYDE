@@ -73,7 +73,7 @@ export const handler: Handler = async (event) => {
       pool.query('SELECT * FROM workout_sessions WHERE user_id = $1 ORDER BY session_date DESC', [auth.userId]),
       pool.query('SELECT * FROM exercise_logs WHERE user_id = $1 ORDER BY order_index ASC', [auth.userId]),
       pool.query('SELECT * FROM set_records WHERE user_id = $1 ORDER BY set_number ASC', [auth.userId]),
-      pool.query('SELECT * FROM scheduled_workouts WHERE user_id = $1 ORDER BY scheduled_date ASC, day_of_week ASC, id ASC', [auth.userId]),
+      pool.query('SELECT * FROM scheduled_workouts WHERE user_id = $1 ORDER BY scheduled_date ASC, title ASC, id ASC', [auth.userId]),
       pool.query('SELECT * FROM session_notes WHERE user_id = $1', [auth.userId]),
       pool.query('SELECT * FROM workout_weeks WHERE user_id = $1 ORDER BY week_number ASC', [auth.userId]),
       pool.query('SELECT * FROM programme_templates WHERE user_id = $1', [auth.userId]),
@@ -129,27 +129,39 @@ export const handler: Handler = async (event) => {
         assignedDays: r.assigned_days ?? [],
         exercises: exByTpl.get(r.id) ?? [],
       })),
-      sessions: sessionsRes.rows.map((r) => ({
-        id: r.id,
-        userId: r.user_id,
-        scheduledWorkoutId: r.scheduled_workout_id,
-        templateId: r.template_id,
-        templateCode: r.template_code,
-        category: r.category ?? '',
-        title: r.title,
-        sessionSubtitle: r.session_subtitle ?? '',
-        weekNumber: r.week_number,
-        dayOfWeek: r.day_of_week,
-        sessionDate: formatPgDateOnly(r.session_date),
-        status: r.status,
-        isPreMatch: r.is_pre_match,
-        prescribedSnapshot: r.prescribed_snapshot ?? [],
-        startedAt: new Date(r.started_at).toISOString(),
-        completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
-        updatedAt: new Date(r.updated_at).toISOString(),
-        version: r.version,
-        syncStatus: 'synced',
-      })),
+      sessions: sessionsRes.rows.map((r) => {
+        const sessionDate = formatPgDateOnly(r.session_date);
+        const derived = getIsoWeekdayFromDateOnly(sessionDate);
+        const rawSubtitle = r.session_subtitle ?? '';
+        const sessionSubtitle =
+          !rawSubtitle ||
+          /^Week\s+\d+\s+[—-]\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i.test(
+            rawSubtitle
+          )
+            ? `Week ${r.week_number} — ${derived.dayName}${r.is_pre_match ? ' (Pre-Match Protocol)' : ''}`
+            : rawSubtitle;
+        return {
+          id: r.id,
+          userId: r.user_id,
+          scheduledWorkoutId: r.scheduled_workout_id,
+          templateId: r.template_id,
+          templateCode: r.template_code,
+          category: r.category ?? '',
+          title: r.title,
+          sessionSubtitle,
+          weekNumber: r.week_number,
+          dayOfWeek: derived.dayOfWeek,
+          sessionDate,
+          status: r.status,
+          isPreMatch: r.is_pre_match,
+          prescribedSnapshot: r.prescribed_snapshot ?? [],
+          startedAt: new Date(r.started_at).toISOString(),
+          completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
+          updatedAt: new Date(r.updated_at).toISOString(),
+          version: r.version,
+          syncStatus: 'synced',
+        };
+      }),
       exerciseLogs: logsRes.rows.map((r) => ({
         id: r.id,
         sessionId: r.session_id,

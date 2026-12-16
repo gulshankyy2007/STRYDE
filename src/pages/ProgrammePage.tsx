@@ -102,7 +102,7 @@ export const ProgrammePage: React.FC = () => {
     [workoutWeeks]
   );
   const scheduled = useMemo(
-    () => [...scheduledWorkouts].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)),
+    () => sortScheduledChronologically(scheduledWorkouts),
     [scheduledWorkouts]
   );
 

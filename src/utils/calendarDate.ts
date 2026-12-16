@@ -54,14 +54,27 @@ export function getWeekdayNameFromISO(dateISO: string): string {
 }
 
 export function sortScheduledChronologically<
-  T extends { scheduledDate: string; dayOfWeek?: number; id?: string },
+  T extends { scheduledDate: string; title?: string; id?: string },
 >(items: readonly T[]): T[] {
   return [...items].sort(
     (a, b) =>
       a.scheduledDate.localeCompare(b.scheduledDate) ||
-      (a.dayOfWeek ?? 0) - (b.dayOfWeek ?? 0) ||
+      (a.title ?? '').localeCompare(b.title ?? '') ||
       (a.id ?? '').localeCompare(b.id ?? '')
   );
+}
+
+export function formatSessionCalendarSubtitle(
+  weekNumber: number,
+  sessionDate: string,
+  isPreMatch: boolean,
+  rawSubtitle?: string
+): string {
+  const weekday = getWeekdayNameFromISO(sessionDate);
+  if (!rawSubtitle || /^Week\s+\d+\s+[—-]\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i.test(rawSubtitle)) {
+    return `Week ${weekNumber} — ${weekday}${isPreMatch ? ' (Pre-Match Protocol)' : ''}`;
+  }
+  return rawSubtitle;
 }
 
 export function getWeekDateRange(

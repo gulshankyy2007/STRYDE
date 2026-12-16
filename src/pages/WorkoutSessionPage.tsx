@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCloudStore } from '../services/cloudStore';
+import { formatSessionCalendarSubtitle } from '../utils/calendarDate';
 import {
   addDynamicSet,
   addExerciseToSession,
@@ -347,7 +348,14 @@ export const WorkoutSessionPage: React.FC = () => {
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#F4F5F7]">{session.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[#9CA3AF]">{session.sessionSubtitle}</span>
+            <span className="text-xs text-[#9CA3AF]">
+              {formatSessionCalendarSubtitle(
+                session.weekNumber,
+                session.sessionDate,
+                session.isPreMatch,
+                session.sessionSubtitle
+              )}
+            </span>
             {session.isPreMatch && (
               <Badge variant="warning">
                 <ShieldAlert className="h-3 w-3" />

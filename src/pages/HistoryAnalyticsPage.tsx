@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { getWeekdayNameFromISO } from '../utils/calendarDate';
+import { getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
 import {
   Area,
   AreaChart,
@@ -82,7 +82,7 @@ export const HistoryAnalyticsPage: React.FC = () => {
     [workoutSessions]
   );
   const scheduled = useMemo(
-    () => [...scheduledWorkouts].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)),
+    () => sortScheduledChronologically(scheduledWorkouts),
     [scheduledWorkouts]
   );
 
