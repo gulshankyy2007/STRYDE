@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 76" fill="none">
+  <rect x="6" y="6" width="64" height="64" rx="14" fill="#15171B" stroke="#262A32" stroke-width="2.5"/>
+  <path d="M22 48L32 28H40L30 48H22Z" fill="#F4F5F7"/>
+  <path d="M35 48L45 28H54L44 48H35Z" fill="#C4F82A"/>
+  <text x="86" y="42" fill="#F4F5F7" font-family="Space Grotesk, Inter, system-ui, -apple-system, sans-serif" font-size="30" font-weight="700" letter-spacing="5.5">STRYDE</text>
+  <text x="87" y="60" fill="#9CA3AF" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="600" letter-spacing="2.8">TRAIN · TRACK · TRANSCEND</text>
+</svg>

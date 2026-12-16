@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" fill="none">
+  <rect width="1200" height="300" rx="20" fill="#0D0E10"/>
+  <rect x="1.5" y="1.5" width="1197" height="297" rx="18.5" stroke="#262A32" stroke-width="2"/>
+
+  <!-- Subtle architectural grid lines -->
+  <line x1="0" y1="75" x2="1200" y2="75" stroke="#15171B" stroke-width="1"/>
+  <line x1="0" y1="225" x2="1200" y2="225" stroke="#15171B" stroke-width="1"/>
+  <line x1="900" y1="0" x2="900" y2="300" stroke="#15171B" stroke-width="1"/>
+
+  <!-- Primary Symbol -->
+  <rect x="84" y="86" width="128" height="128" rx="26" fill="#15171B" stroke="#262A32" stroke-width="3"/>
+  <path d="M116 170L136 130H152L132 170H116Z" fill="#F4F5F7"/>
+  <path d="M142 170L162 130H180L160 170H142Z" fill="#C4F82A"/>
+
+  <!-- Wordmark & Tagline -->
+  <text x="248" y="148" fill="#F4F5F7" font-family="Space Grotesk, Inter, system-ui, -apple-system, sans-serif" font-size="68" font-weight="700" letter-spacing="12">STRYDE</text>
+  <rect x="248" y="168" width="56" height="4" rx="2" fill="#C4F82A"/>
+  <text x="320" y="177" fill="#C4F82A" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="600" letter-spacing="5.5">TRAIN. TRACK. TRANSCEND.</text>
+  <text x="248" y="212" fill="#9CA3AF" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="400">Cloud-first athletic workout tracking, programme planning &amp; performance analytics.</text>
+
+  <!-- Right-side minimal progression motif -->
+  <rect x="960" y="168" width="24" height="44" rx="4" fill="#1C1F25"/>
+  <rect x="1000" y="140" width="24" height="72" rx="4" fill="#1C1F25"/>
+  <rect x="1040" y="112" width="24" height="100" rx="4" fill="#262A32"/>
+  <rect x="1080" y="84" width="24" height="128" rx="4" fill="#C4F82A"/>
+</svg>
