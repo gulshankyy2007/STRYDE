@@ -2,6 +2,34 @@ import type { Handler } from '@netlify/functions';
 import { jsonResponse, verifyActiveSession } from './_lib/auth';
 import { getPool } from './_lib/db';
 
+const WEEKDAY_NAMES = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const;
+
+function formatPgDateOnly(val: Date | string): string {
+  if (typeof val === 'string') return val.slice(0, 10);
+  const y = val.getFullYear();
+  const m = String(val.getMonth() + 1).padStart(2, '0');
+  const d = String(val.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getIsoWeekdayFromDateOnly(dateISO: string): { dayOfWeek: number; dayName: string } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO);
+  if (!match) return { dayOfWeek: 1, dayName: 'Monday' };
+  const utcDay = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  ).getUTCDay();
+  const dayOfWeek = utcDay === 0 ? 7 : utcDay;
+  return { dayOfWeek, dayName: WEEKDAY_NAMES[dayOfWeek - 1] };
+}
+
 export const handler: Handler = async (event) => {
   if (event.httpMethod !== 'GET') {
     return jsonResponse(405, { error: 'Method not allowed' });
@@ -45,7 +73,7 @@ export const handler: Handler = async (event) => {
       pool.query('SELECT * FROM workout_sessions WHERE user_id = $1 ORDER BY session_date DESC', [auth.userId]),
       pool.query('SELECT * FROM exercise_logs WHERE user_id = $1 ORDER BY order_index ASC', [auth.userId]),
       pool.query('SELECT * FROM set_records WHERE user_id = $1 ORDER BY set_number ASC', [auth.userId]),
-      pool.query('SELECT * FROM scheduled_workouts WHERE user_id = $1 ORDER BY week_number ASC, day_of_week ASC', [auth.userId]),
+      pool.query('SELECT * FROM scheduled_workouts WHERE user_id = $1 ORDER BY scheduled_date ASC, day_of_week ASC, id ASC', [auth.userId]),
       pool.query('SELECT * FROM session_notes WHERE user_id = $1', [auth.userId]),
       pool.query('SELECT * FROM workout_weeks WHERE user_id = $1 ORDER BY week_number ASC', [auth.userId]),
       pool.query('SELECT * FROM programme_templates WHERE user_id = $1', [auth.userId]),
@@ -112,7 +140,7 @@ export const handler: Handler = async (event) => {
         sessionSubtitle: r.session_subtitle ?? '',
         weekNumber: r.week_number,
         dayOfWeek: r.day_of_week,
-        sessionDate: typeof r.session_date === 'string' ? r.session_date.slice(0, 10) : r.session_date.toISOString().slice(0, 10),
+        sessionDate: formatPgDateOnly(r.session_date),
         status: r.status,
         isPreMatch: r.is_pre_match,
         prescribedSnapshot: r.prescribed_snapshot ?? [],
@@ -163,28 +191,32 @@ export const handler: Handler = async (event) => {
         reviewReason: r.review_reason ?? '',
         updatedAt: new Date(r.updated_at).toISOString(),
       })),
-      scheduledWorkouts: schedRes.rows.map((r) => ({
-        id: r.id,
-        userId: r.user_id,
-        planId: r.plan_id,
-        weekId: r.week_id ?? undefined,
-        templateId: r.template_id,
-        templateCode: r.template_code,
-        category: r.category ?? '',
-        weekNumber: r.week_number,
-        dayOfWeek: r.day_of_week,
-        dayName: r.day_name,
-        scheduledDate: typeof r.scheduled_date === 'string' ? r.scheduled_date.slice(0, 10) : r.scheduled_date.toISOString().slice(0, 10),
-        title: r.title,
-        focusLabel: r.focus_label ?? '',
-        isRecoveryDay: r.is_recovery_day,
-        isPreMatch: r.is_pre_match,
-        status: r.status,
-        sessionId: r.session_id,
-        customExercises: r.custom_exercises ?? undefined,
-        updatedAt: new Date(r.updated_at).toISOString(),
-        version: r.version,
-      })),
+      scheduledWorkouts: schedRes.rows.map((r) => {
+        const scheduledDate = formatPgDateOnly(r.scheduled_date);
+        const derived = getIsoWeekdayFromDateOnly(scheduledDate);
+        return {
+          id: r.id,
+          userId: r.user_id,
+          planId: r.plan_id,
+          weekId: r.week_id ?? undefined,
+          templateId: r.template_id,
+          templateCode: r.template_code,
+          category: r.category ?? '',
+          weekNumber: r.week_number,
+          dayOfWeek: derived.dayOfWeek,
+          dayName: derived.dayName,
+          scheduledDate,
+          title: r.title,
+          focusLabel: r.focus_label ?? '',
+          isRecoveryDay: r.is_recovery_day,
+          isPreMatch: r.is_pre_match,
+          status: r.status,
+          sessionId: r.session_id,
+          customExercises: r.custom_exercises ?? undefined,
+          updatedAt: new Date(r.updated_at).toISOString(),
+          version: r.version,
+        };
+      }),
       sessionNotes: notesRes.rows.map((r) => ({
         id: r.id,
         sessionId: r.session_id,
@@ -200,8 +232,8 @@ export const handler: Handler = async (event) => {
         weekNumber: r.week_number,
         name: r.name,
         description: r.description ?? '',
-        startDate: typeof r.start_date === 'string' ? r.start_date.slice(0, 10) : r.start_date.toISOString().slice(0, 10),
-        endDate: typeof r.end_date === 'string' ? r.end_date.slice(0, 10) : r.end_date.toISOString().slice(0, 10),
+        startDate: formatPgDateOnly(r.start_date),
+        endDate: formatPgDateOnly(r.end_date),
         status: r.status,
         sourceWeekId: r.source_week_id,
         sourceTemplateId: r.source_template_id,

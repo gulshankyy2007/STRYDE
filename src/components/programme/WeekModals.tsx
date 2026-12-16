@@ -12,6 +12,7 @@ import {
   type WeekCopyPreview,
 } from '../../services/programmeRepository';
 import { Badge, Button, Card } from '../ui/primitives';
+import { getWeekdayNameFromISO } from '../../utils/calendarDate';
 import type { ProgrammeTemplate, ScheduledWorkout } from '../../types/workout';
 
 interface CopyWeekModalProps {
@@ -179,7 +180,7 @@ export const CopyWeekModal: React.FC<CopyWeekModalProps> = ({
                       checked={selectedIds.includes(s.id)}
                       onChange={() => toggleId(s.id)}
                     />
-                    <span className="font-semibold text-[#C4F82A]">{s.dayName}</span>
+                    <span className="font-semibold text-[#C4F82A]">{getWeekdayNameFromISO(s.scheduledDate)}</span>
                     <span className="text-[#F4F5F7] truncate">{s.title}</span>
                   </label>
                 ))}
@@ -210,7 +211,7 @@ export const CopyWeekModal: React.FC<CopyWeekModalProps> = ({
                 {preview.sessionsIncluded.map((s, idx) => (
                   <div key={idx} className="py-1.5 flex items-center justify-between gap-2">
                     <span className="text-[#F4F5F7] truncate">
-                      <strong className="text-[#9CA3AF]">{s.dayName}:</strong> {s.title}
+                      <strong className="text-[#9CA3AF]">{getWeekdayNameFromISO(s.scheduledDate)}:</strong> {s.title}
                     </span>
                     <span className="text-[#9CA3AF] tabular-nums shrink-0">
                       {s.scheduledDate} · {s.isRecoveryDay ? 'Recovery' : `${s.exerciseCount} ex`}

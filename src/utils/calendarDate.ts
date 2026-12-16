@@ -1,0 +1,103 @@
+export const WEEKDAY_NAMES = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const;
+
+export function parseISODate(dateISO: string): { year: number; month: number; day: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO.trim());
+  if (!match) {
+    throw new Error(`Invalid ISO date "${dateISO}". Expected YYYY-MM-DD.`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    throw new Error(`Non-existent calendar date "${dateISO}".`);
+  }
+  return { year, month, day };
+}
+
+export function addDaysISO(baseISO: string, days: number): string {
+  const { year, month, day } = parseISODate(baseISO);
+  const d = new Date(Date.UTC(year, month - 1, day + days));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+
+/**
+ * Returns ISO weekday number (1 = Monday ... 7 = Sunday) from an authoritative YYYY-MM-DD date.
+ */
+export function getWeekdayNumberFromISO(dateISO: string): number {
+  const { year, month, day } = parseISODate(dateISO);
+  const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return utcDay === 0 ? 7 : utcDay;
+}
+
+/**
+ * Returns the canonical English weekday name derived strictly from an authoritative YYYY-MM-DD date.
+ */
+export function getWeekdayNameFromISO(dateISO: string): string {
+  const idx = getWeekdayNumberFromISO(dateISO) - 1;
+  return WEEKDAY_NAMES[idx];
+}
+
+export function sortScheduledChronologically<
+  T extends { scheduledDate: string; dayOfWeek?: number; id?: string },
+>(items: readonly T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      a.scheduledDate.localeCompare(b.scheduledDate) ||
+      (a.dayOfWeek ?? 0) - (b.dayOfWeek ?? 0) ||
+      (a.id ?? '').localeCompare(b.id ?? '')
+  );
+}
+
+export function getWeekDateRange(
+  week: { startDate: string; endDate: string } | undefined,
+  weekSessions: readonly { scheduledDate: string }[]
+): { startDate: string; endDate: string } | null {
+  if (weekSessions.length > 0) {
+    const dates = weekSessions.map((s) => s.scheduledDate).sort((a, b) => a.localeCompare(b));
+    return {
+      startDate: dates[0],
+      endDate: dates[dates.length - 1],
+    };
+  }
+  if (!week) return null;
+  return { startDate: week.startDate, endDate: week.endDate };
+}
+
+export function detectScheduleGapsAndDuplicates(
+  sessions: readonly { scheduledDate: string }[]
+): { missingDates: string[]; duplicateDates: string[] } {
+  if (sessions.length === 0) return { missingDates: [], duplicateDates: [] };
+  const counts = new Map<string, number>();
+  for (const s of sessions) {
+    counts.set(s.scheduledDate, (counts.get(s.scheduledDate) ?? 0) + 1);
+  }
+  const sortedDates = [...counts.keys()].sort((a, b) => a.localeCompare(b));
+  const duplicateDates = sortedDates.filter((d) => (counts.get(d) ?? 0) > 1);
+
+  const missingDates: string[] = [];
+  let cursor = sortedDates[0];
+  const end = sortedDates[sortedDates.length - 1];
+  while (cursor < end) {
+    cursor = addDaysISO(cursor, 1);
+    if (!counts.has(cursor)) {
+      missingDates.push(cursor);
+    }
+  }
+  return { missingDates, duplicateDates };
+}

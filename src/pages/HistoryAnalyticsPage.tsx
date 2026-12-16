@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { getWeekdayNameFromISO } from '../utils/calendarDate';
 import {
   Area,
   AreaChart,
@@ -644,7 +645,7 @@ export const HistoryAnalyticsPage: React.FC = () => {
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#F4F5F7] tabular-nums">{item.scheduledDate}</span>
-                  <span className="text-[#9CA3AF]">Wk {item.weekNumber} · {item.dayName.slice(0, 3)}</span>
+                  <span className="text-[#9CA3AF]">Wk {item.weekNumber} · {getWeekdayNameFromISO(item.scheduledDate).slice(0, 3)}</span>
                 </div>
                 <p className="text-sm font-medium text-[#F4F5F7]">{item.title}</p>
                 <Badge

@@ -11,6 +11,11 @@ import type {
 } from '../types/workout';
 import { cloudStore } from './cloudStore';
 import { makeId, resolveActiveIdentity } from './workoutRepository';
+import {
+  addDaysISO,
+  getWeekdayNameFromISO,
+  getWeekdayNumberFromISO,
+} from '../utils/calendarDate';
 
 export type WeekCopyMode =
   | 'structure_only'
@@ -45,14 +50,6 @@ export interface WeekCopyPreview {
   previousWeightsUsed: boolean;
   includesWeightSuggestions: boolean;
   historicalPerformanceExcluded: boolean;
-}
-
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-function addDaysISO(baseISO: string, days: number): string {
-  const d = new Date(`${baseISO}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }
 
 function getNextWeekNumber(): number {
@@ -133,28 +130,33 @@ export async function createWeekFromTemplate(
     RECOVERY: null,
   };
 
-  const scheduled: ScheduledWorkout[] = tpl.days.map((d) => ({
-    id: makeId('sched'),
-    userId,
-    planId,
-    weekId: week.id,
-    templateId: tplIdMap[d.templateCode] ?? null,
-    templateCode: d.templateCode,
-    category: d.category,
-    weekNumber,
-    dayOfWeek: d.dayOfWeek,
-    dayName: d.dayName,
-    scheduledDate: addDaysISO(input.startDate, d.dayOfWeek - 1),
-    title: d.title,
-    focusLabel: d.focusLabel,
-    isRecoveryDay: d.isRecoveryDay,
-    isPreMatch: d.isPreMatch,
-    status: d.isRecoveryDay ? 'recovery' : 'pending',
-    sessionId: null,
-    customExercises: d.exercises,
-    updatedAt: now,
-    version: 1,
-  }));
+  const sortedDays = [...tpl.days].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  const scheduled: ScheduledWorkout[] = sortedDays.map((d, idx) => {
+    const offset = sortedDays.length === 7 ? idx : Math.max(0, d.dayOfWeek - 1);
+    const scheduledDate = addDaysISO(input.startDate, offset);
+    return {
+      id: makeId('sched'),
+      userId,
+      planId,
+      weekId: week.id,
+      templateId: tplIdMap[d.templateCode] ?? null,
+      templateCode: d.templateCode,
+      category: d.category,
+      weekNumber,
+      dayOfWeek: getWeekdayNumberFromISO(scheduledDate),
+      dayName: getWeekdayNameFromISO(scheduledDate),
+      scheduledDate,
+      title: d.title,
+      focusLabel: d.focusLabel,
+      isRecoveryDay: d.isRecoveryDay,
+      isPreMatch: d.isPreMatch,
+      status: d.isRecoveryDay ? 'recovery' : 'pending',
+      sessionId: null,
+      customExercises: d.exercises,
+      updatedAt: now,
+      version: 1,
+    };
+  });
 
   await cloudStore.mutate(
     {
@@ -359,7 +361,8 @@ export async function duplicateWeek(
 
   const newScheduled: ScheduledWorkout[] = [];
 
-  for (const src of selected) {
+  for (let idx = 0; idx < selected.length; idx++) {
+    const src = selected[idx];
     let exercises = src.isRecoveryDay ? [] : resolveExercisesForSchedule(src);
     const weightByOrder = new Map<number, number | null>();
     if (options.mode === 'structure_and_weights' && src.sessionId) {
@@ -377,6 +380,7 @@ export async function duplicateWeek(
         options.mode === 'structure_and_weights' ? (weightByOrder.get(ex.orderIndex) ?? null) : null,
     }));
 
+    const scheduledDate = addDaysISO(options.startDate, idx);
     newScheduled.push({
       id: makeId('sched'),
       userId,
@@ -386,9 +390,9 @@ export async function duplicateWeek(
       templateCode: src.templateCode,
       category: src.category ?? '',
       weekNumber: destWeekNum,
-      dayOfWeek: src.dayOfWeek,
-      dayName: src.dayName,
-      scheduledDate: addDaysISO(options.startDate, src.dayOfWeek - 1),
+      dayOfWeek: getWeekdayNumberFromISO(scheduledDate),
+      dayName: getWeekdayNameFromISO(scheduledDate),
+      scheduledDate,
       title: src.title,
       focusLabel: src.focusLabel,
       isRecoveryDay: src.isRecoveryDay,
@@ -441,6 +445,9 @@ export async function createScheduledSession(
   const tplIdMap: Record<string, string | null> = { W1: 'tpl-w1', W2: 'tpl-w2', W3: 'tpl-w3' };
   const { userId, planId } = resolveActiveIdentity();
 
+  const derivedDayOfWeek = getWeekdayNumberFromISO(input.scheduledDate);
+  const derivedDayName = getWeekdayNameFromISO(input.scheduledDate);
+
   const sched: ScheduledWorkout = {
     id: makeId('sched'),
     userId,
@@ -450,8 +457,8 @@ export async function createScheduledSession(
     templateCode: tplCode,
     category: input.category,
     weekNumber,
-    dayOfWeek: input.dayOfWeek,
-    dayName: DAY_NAMES[input.dayOfWeek - 1] ?? 'Custom',
+    dayOfWeek: derivedDayOfWeek,
+    dayName: derivedDayName,
     scheduledDate: input.scheduledDate,
     title: input.title.trim(),
     focusLabel: input.focusLabel.trim(),
@@ -491,11 +498,12 @@ export async function updateScheduledSession(
   const existing = cloudStore.getSnapshot().scheduledWorkouts.find((s) => s.id === scheduledId);
   if (!existing) throw new Error('Scheduled session not found');
 
-  const dayOfWeek = patch.dayOfWeek ?? existing.dayOfWeek;
+  const nextDate = patch.scheduledDate ?? existing.scheduledDate;
   const updated: ScheduledWorkout = {
     ...existing,
     ...patch,
-    dayName: DAY_NAMES[dayOfWeek - 1] ?? existing.dayName,
+    dayOfWeek: getWeekdayNumberFromISO(nextDate),
+    dayName: getWeekdayNameFromISO(nextDate),
     updatedAt: new Date().toISOString(),
   };
 

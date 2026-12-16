@@ -13,6 +13,7 @@ import {
 import { useCloudStore } from '../services/cloudStore';
 import { computeDashboardMetrics } from '../services/analyticsService';
 import { startSessionFromSchedule } from '../services/workoutRepository';
+import { getWeekdayNameFromISO } from '../utils/calendarDate';
 import { Badge, Button, Card, PageHeader } from '../components/ui/primitives';
 
 export const DashboardPage: React.FC = () => {
@@ -119,7 +120,7 @@ export const DashboardPage: React.FC = () => {
             </h2>
             <p className="text-sm text-[#9CA3AF] leading-relaxed">
               <span className="text-[#F4F5F7] font-medium">Week {todayTarget?.weekNumber}</span> ·{' '}
-              {todayTarget?.dayName} ({todayTarget?.scheduledDate}) — {todayTarget?.focusLabel}
+              {todayTarget ? getWeekdayNameFromISO(todayTarget.scheduledDate) : ''} ({todayTarget?.scheduledDate}) — {todayTarget?.focusLabel}
             </p>
           </div>
 
@@ -228,7 +229,7 @@ export const DashboardPage: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-[#C4F82A]">
-                        {item.dayName}
+                        {getWeekdayNameFromISO(item.scheduledDate)}
                       </span>
                       <span className="text-xs text-[#9CA3AF] tabular-nums">
                         {item.scheduledDate}

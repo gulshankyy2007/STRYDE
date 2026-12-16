@@ -6,6 +6,11 @@ import {
 } from '../data/workbookSeed';
 import { cloudStore } from './cloudStore';
 import {
+  addDaysISO,
+  getWeekdayNameFromISO,
+  getWeekdayNumberFromISO,
+} from '../utils/calendarDate';
+import {
   assertValidSessionTransition,
   type SessionLifecycleState,
 } from './stateTransitions';
@@ -128,9 +133,9 @@ export async function startSessionFromSchedule(scheduledWorkoutId: string): Prom
     templateCode,
     category: scheduled.category ?? '',
     title: scheduled.title,
-    sessionSubtitle: `Week ${scheduled.weekNumber} — ${scheduled.dayName}${scheduled.isPreMatch ? ' (Pre-Match Protocol)' : ''}`,
+    sessionSubtitle: `Week ${scheduled.weekNumber} — ${getWeekdayNameFromISO(scheduled.scheduledDate)}${scheduled.isPreMatch ? ' (Pre-Match Protocol)' : ''}`,
     weekNumber: scheduled.weekNumber,
-    dayOfWeek: scheduled.dayOfWeek,
+    dayOfWeek: getWeekdayNumberFromISO(scheduled.scheduledDate),
     sessionDate: scheduled.scheduledDate,
     status: 'in_progress',
     isPreMatch: scheduled.isPreMatch,
@@ -825,9 +830,7 @@ export async function generateWeekSchedule(
   const existing = snap.scheduledWorkouts.filter((s) => s.weekNumber === weekNumber);
   if (existing.length > 0) return existing;
 
-  const start = new Date(`${startDateISO}T00:00:00Z`);
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 6);
+  const endDateISO = addDaysISO(startDateISO, 6);
   const now = new Date().toISOString();
   const weekId = `week-${weekNumber}`;
   const { userId, planId } = resolveActiveIdentity();
@@ -849,7 +852,7 @@ export async function generateWeekSchedule(
     name: `Week ${weekNumber}`,
     description: 'Generated from 6-Day Athletic Split.',
     startDate: startDateISO,
-    endDate: end.toISOString().slice(0, 10),
+    endDate: endDateISO,
     status: 'active' as const,
     createdAt: now,
     updatedAt: now,
@@ -857,9 +860,7 @@ export async function generateWeekSchedule(
   };
 
   const created: ScheduledWorkout[] = schedule.map((item, idx) => {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + idx);
-    const dateStr = d.toISOString().slice(0, 10);
+    const dateStr = addDaysISO(startDateISO, idx);
     return {
       id: `sched-wk${weekNumber}-d${item.dayOfWeek}`,
       userId,
@@ -868,8 +869,8 @@ export async function generateWeekSchedule(
       templateId: tplMap[item.templateCode] ?? null,
       templateCode: item.templateCode,
       weekNumber,
-      dayOfWeek: item.dayOfWeek,
-      dayName: item.dayName,
+      dayOfWeek: getWeekdayNumberFromISO(dateStr),
+      dayName: getWeekdayNameFromISO(dateStr),
       scheduledDate: dateStr,
       title: item.sessionTitle,
       focusLabel: item.primaryFocus,

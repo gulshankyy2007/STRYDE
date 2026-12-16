@@ -45,6 +45,12 @@ import {
   SaveTemplateModal,
   SessionModal,
 } from '../components/programme/WeekModals';
+import {
+  addDaysISO,
+  getWeekDateRange,
+  getWeekdayNameFromISO,
+  sortScheduledChronologically,
+} from '../utils/calendarDate';
 import type { ProgrammeTemplate, ScheduledWorkout, WorkoutStatus } from '../types/workout';
 
 const STATUS_BADGE: Record<
@@ -123,10 +129,7 @@ export const ProgrammePage: React.FC = () => {
   }, [visibleWeeks, selectedWeek, viewFilter, scheduled]);
 
   const weekDays = useMemo(
-    () =>
-      (scheduled ?? [])
-        .filter((s) => s.weekNumber === currentWeekNum)
-        .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.scheduledDate.localeCompare(b.scheduledDate)),
+    () => sortScheduledChronologically((scheduled ?? []).filter((s) => s.weekNumber === currentWeekNum)),
     [scheduled, currentWeekNum]
   );
 
@@ -151,12 +154,11 @@ export const ProgrammePage: React.FC = () => {
   }
 
   const activeWeekObj = weeks.find((w) => w.weekNumber === currentWeekNum);
+  const displayedWeekRange = getWeekDateRange(activeWeekObj, weekDays);
 
   const nextDefaultStartDate = (() => {
     const maxDate = scheduled.map((s) => s.scheduledDate).sort().pop() ?? '2026-12-27';
-    const d = new Date(`${maxDate}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + 1);
-    return d.toISOString().slice(0, 10);
+    return addDaysISO(maxDate, 1);
   })();
 
   const handleOpenOrStart = async (schedId: string, sessionId: string | null) => {
@@ -269,10 +271,11 @@ export const ProgrammePage: React.FC = () => {
     }
     if (pendingAction.type === 'delete_session') {
       const s = pendingAction.session;
+      const weekday = getWeekdayNameFromISO(s.scheduledDate);
       return {
         variant: 'danger' as const,
         title: 'Delete Workout Session?',
-        targetName: `${s.dayName} — ${s.title} (${s.scheduledDate})`,
+        targetName: `${weekday} — ${s.title} (${s.scheduledDate})`,
         description: `You are about to delete "${s.title}" from Week ${s.weekNumber}.`,
         consequence:
           'Completed historical sessions are protected and cannot be deleted. Removing a pending or recovery slot only affects this schedule.',
@@ -281,10 +284,11 @@ export const ProgrammePage: React.FC = () => {
     }
     if (pendingAction.type === 'copy_session') {
       const s = pendingAction.session;
+      const weekday = getWeekdayNameFromISO(s.scheduledDate);
       return {
         variant: 'primary' as const,
         title: 'Copy Workout Session?',
-        targetName: `Source: ${s.dayName} — ${s.title} (${s.scheduledDate})`,
+        targetName: `Source: ${weekday} — ${s.title} (${s.scheduledDate})`,
         description: `Creates an independent copy "${s.title} (Copy)" in Week ${s.weekNumber} with prescribed targets only.`,
         consequence: 'Historical repetitions and completed set statuses will NOT be copied.',
         confirmLabel: 'Confirm Copy',
@@ -484,7 +488,7 @@ export const ProgrammePage: React.FC = () => {
                   <p className="text-xs text-[#9CA3AF]">
                     {activeWeekObj?.description || 'Custom training block'} ·{' '}
                     <span className="tabular-nums whitespace-nowrap">
-                      {activeWeekObj?.startDate} → {activeWeekObj?.endDate}
+                      {displayedWeekRange?.startDate} → {displayedWeekRange?.endDate}
                     </span>
                   </p>
                 </div>
@@ -571,6 +575,7 @@ export const ProgrammePage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {weekDays.map((day) => {
                 const st = STATUS_BADGE[day.status];
+                const weekdayLabel = getWeekdayNameFromISO(day.scheduledDate);
                 return (
                   <Card
                     key={day.id}
@@ -581,7 +586,7 @@ export const ProgrammePage: React.FC = () => {
                     <div className="space-y-2 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold uppercase tracking-wider text-[#C4F82A] whitespace-nowrap">
-                          {day.dayName} · <span className="text-[#9CA3AF] font-normal tabular-nums">{day.scheduledDate}</span>
+                          {weekdayLabel} · <span className="text-[#9CA3AF] font-normal tabular-nums">{day.scheduledDate}</span>
                         </span>
                         <Badge variant={st.variant} className="shrink-0 whitespace-nowrap">
                           {st.label}

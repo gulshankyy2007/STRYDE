@@ -1,0 +1,206 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import {
+  addDaysISO,
+  detectScheduleGapsAndDuplicates,
+  getWeekDateRange,
+  getWeekdayNameFromISO,
+  getWeekdayNumberFromISO,
+  sortScheduledChronologically,
+} from '../utils/calendarDate';
+import { cloudStore } from '../services/cloudStore';
+import {
+  createScheduledSession,
+  createWeekFromTemplate,
+  duplicateWeek,
+} from '../services/programmeRepository';
+import { ProgrammePage } from '../pages/ProgrammePage';
+import { UndoProvider } from '../components/ui/UndoProvider';
+import { seedCloudStoreForTest } from './testSeedHelper';
+
+describe('Calendar Date & Weekday Consistency', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  it('1. derives weekday names and ISO numbers strictly from authoritative YYYY-MM-DD dates', () => {
+    expect(getWeekdayNameFromISO('2026-12-10')).toBe('Thursday');
+    expect(getWeekdayNumberFromISO('2026-12-10')).toBe(4);
+    expect(getWeekdayNameFromISO('2026-12-11')).toBe('Friday');
+    expect(getWeekdayNameFromISO('2026-12-12')).toBe('Saturday');
+    expect(getWeekdayNameFromISO('2026-12-13')).toBe('Sunday');
+    expect(getWeekdayNameFromISO('2026-12-14')).toBe('Monday');
+    expect(getWeekdayNameFromISO('2026-12-15')).toBe('Tuesday');
+    expect(getWeekdayNameFromISO('2026-12-16')).toBe('Wednesday');
+    expect(getWeekdayNameFromISO('2026-12-17')).toBe('Thursday');
+  });
+
+  it('3. detects missing dates and duplicate dates in schedules', () => {
+    const withGapAndDupe = [
+      { scheduledDate: '2026-12-10' },
+      { scheduledDate: '2026-12-11' },
+      { scheduledDate: '2026-12-11' },
+      { scheduledDate: '2026-12-13' },
+    ];
+    const result = detectScheduleGapsAndDuplicates(withGapAndDupe);
+    expect(result.missingDates).toEqual(['2026-12-12']);
+    expect(result.duplicateDates).toEqual(['2026-12-11']);
+  });
+
+  it('4, 5, 6. handles week, month, leap-year, and Dec-Jan year transitions without drift', () => {
+    // Nov -> Dec month transition
+    expect(addDaysISO('2026-11-28', 5)).toBe('2026-12-03');
+    // Non-leap Feb -> Mar
+    expect(addDaysISO('2026-02-27', 3)).toBe('2026-03-02');
+    // Leap-year Feb -> Mar
+    expect(addDaysISO('2024-02-28', 2)).toBe('2024-03-01');
+    // Dec -> Jan year transition
+    expect(addDaysISO('2026-12-28', 6)).toBe('2027-01-03');
+    expect(getWeekdayNameFromISO('2027-01-01')).toBe('Friday');
+  });
+
+  it('7. preserves local calendar date across timezone boundaries', () => {
+    // Simulate a node-postgres DATE value parsed at local midnight
+    const pgLocalMidnight = new Date(2026, 11, 10); // 2026-12-10 local midnight
+    const y = pgLocalMidnight.getFullYear();
+    const m = String(pgLocalMidnight.getMonth() + 1).padStart(2, '0');
+    const d = String(pgLocalMidnight.getDate()).padStart(2, '0');
+    expect(`${y}-${m}-${d}`).toBe('2026-12-10');
+    expect(getWeekdayNameFromISO(`${y}-${m}-${d}`)).toBe('Thursday');
+  });
+
+  it('9. sorts scheduled sessions chronologically regardless of stale dayOfWeek metadata', () => {
+    const unsorted = [
+      { id: 'b', scheduledDate: '2026-12-14', dayOfWeek: 1 },
+      { id: 'a', scheduledDate: '2026-12-10', dayOfWeek: 4 },
+      { id: 'c', scheduledDate: '2026-12-12', dayOfWeek: 2 },
+    ];
+    const sorted = sortScheduledChronologically(unsorted);
+    expect(sorted.map((s) => s.scheduledDate)).toEqual([
+      '2026-12-10',
+      '2026-12-12',
+      '2026-12-14',
+    ]);
+  });
+
+  it('2. creates consecutive dates with matching weekdays in createWeekFromTemplate, duplicateWeek, and createScheduledSession', async () => {
+    seedCloudStoreForTest();
+    const bundle = cloudStore.getSnapshot();
+    const tplWithDays = {
+      ...bundle.programmeTemplates[0],
+      days: [1, 2, 3, 4, 5, 6, 7].map((d) => ({
+        dayOfWeek: d,
+        dayName: 'Monday',
+        templateCode: (d === 7 ? 'RECOVERY' : `W${((d - 1) % 3) + 1}`) as 'W1' | 'W2' | 'W3' | 'RECOVERY',
+        title: d === 7 ? 'Cricket Match / Full Recovery' : `Workout ${((d - 1) % 3) + 1}`,
+        focusLabel: d === 7 ? 'Recovery' : 'Strength',
+        category: d === 7 ? 'Recovery' : 'Strength',
+        isRecoveryDay: d === 7,
+        isPreMatch: d === 6,
+        exercises: [],
+      })),
+    };
+    cloudStore.hydrateFromPayload({ ...bundle, programmeTemplates: [tplWithDays] });
+
+    vi.spyOn(cloudStore, 'mutate').mockImplementation(async (_req, optimistic) => {
+      if (optimistic) {
+        const snap = cloudStore.getSnapshot();
+        cloudStore.hydrateFromPayload({ ...snap, ...optimistic(snap) });
+      }
+      return { ok: true, idempotentReplay: false };
+    });
+
+    const { week, scheduled } = await createWeekFromTemplate(tplWithDays.id, {
+      name: 'New Year Block',
+      description: 'Dec-Jan consecutive test',
+      startDate: '2026-12-28',
+    });
+
+    expect(week.startDate).toBe('2026-12-28');
+    expect(week.endDate).toBe('2027-01-03');
+    expect(scheduled).toHaveLength(7);
+    expect(detectScheduleGapsAndDuplicates(scheduled)).toEqual({
+      missingDates: [],
+      duplicateDates: [],
+    });
+    for (const s of scheduled) {
+      expect(s.dayName).toBe(getWeekdayNameFromISO(s.scheduledDate));
+      expect(s.dayOfWeek).toBe(getWeekdayNumberFromISO(s.scheduledDate));
+    }
+
+    const copied = await duplicateWeek({
+      sourceWeekNumber: week.weekNumber,
+      mode: 'structure_and_targets',
+      destinationName: 'Copied Block',
+      destinationDescription: '',
+      startDate: '2027-01-04',
+    });
+    expect(copied.scheduled.map((s) => s.scheduledDate)).toEqual([
+      '2027-01-04',
+      '2027-01-05',
+      '2027-01-06',
+      '2027-01-07',
+      '2027-01-08',
+      '2027-01-09',
+      '2027-01-10',
+    ]);
+    for (const s of copied.scheduled) {
+      expect(s.dayName).toBe(getWeekdayNameFromISO(s.scheduledDate));
+    }
+
+    const custom = await createScheduledSession(copied.week.weekNumber, {
+      dayOfWeek: 1, // intentionally stale relative to 2027-01-15 (Friday)
+      scheduledDate: '2027-01-15',
+      title: 'Extra Conditioning',
+      focusLabel: 'Conditioning',
+      category: 'Conditioning',
+      isRecoveryDay: false,
+      isPreMatch: false,
+    });
+    expect(custom.dayName).toBe('Friday');
+    expect(custom.dayOfWeek).toBe(5);
+  });
+
+  it('8. ProgrammePage displays authoritative weekdays, chronological order, matching week range, and preserves completed status', async () => {
+    const user = userEvent.setup();
+    seedCloudStoreForTest();
+    const bundle = cloudStore.getSnapshot();
+    // Inject stale dayName ('Monday') on a Thursday 2026-12-10 completed workout in Week 2
+    const wk2 = bundle.scheduledWorkouts.filter((s) => s.weekNumber === 2);
+    wk2[0].scheduledDate = '2026-12-10';
+    wk2[0].dayName = 'Monday'; // deliberately wrong persisted label
+    wk2[0].dayOfWeek = 1;
+    wk2[0].status = 'completed';
+
+    cloudStore.hydrateFromPayload(bundle);
+
+    render(
+      <MemoryRouter>
+        <UndoProvider>
+          <ProgrammePage />
+        </UndoProvider>
+      </MemoryRouter>
+    );
+
+    // Switch to Week 2
+    const wk2Btn = screen.getByRole('button', { name: /Week 2/i });
+    await user.click(wk2Btn);
+
+    // Displayed range agrees with actual Week 2 sessions
+    const range = getWeekDateRange(
+      bundle.workoutWeeks.find((w) => w.weekNumber === 2),
+      wk2
+    );
+    expect(range).toEqual({ startDate: '2026-12-10', endDate: '2026-12-17' });
+
+    // Card for 2026-12-10 must show Thursday, NOT Monday, and preserve Completed badge
+    const dateSpan = screen.getByText('2026-12-10');
+    const card = dateSpan.closest('div[class*="rounded-xl"]') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(within(card).getByText(/Thursday/i)).toBeInTheDocument();
+    expect(within(card).queryByText(/^Monday/i)).not.toBeInTheDocument();
+    expect(within(card).getByText('Completed')).toBeInTheDocument();
+  });
+});
