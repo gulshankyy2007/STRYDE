@@ -47,9 +47,12 @@ import {
 } from '../components/programme/WeekModals';
 import {
   addDaysISO,
+  formatMicrocycleLabel,
   getWeekDateRange,
   getWeekdayNameFromISO,
   groupSessionsByCalendarWeek,
+  groupWeeksByPhase,
+  MICROCYCLE_EXPLANATION,
   resolveWeekPhaseAndTitle,
   sortScheduledChronologically,
 } from '../utils/calendarDate';
@@ -94,6 +97,7 @@ export const ProgrammePage: React.FC = () => {
   const [editingSession, setEditingSession] = useState<ScheduledWorkout | null>(null);
   const [editingWeekMeta, setEditingWeekMeta] = useState(false);
   const [weekNameInput, setWeekNameInput] = useState('');
+  const [weekPhaseInput, setWeekPhaseInput] = useState('');
   const [weekDescInput, setWeekDescInput] = useState('');
 
   const { workoutPlans, workoutWeeks, programmeTemplates: templates, scheduledWorkouts } =
@@ -117,6 +121,7 @@ export const ProgrammePage: React.FC = () => {
     [weeks]
   );
   const visibleWeeks = viewFilter === 'archived' ? archivedWeeksList : activeWeeksList;
+  const phaseGroups = useMemo(() => groupWeeksByPhase(visibleWeeks), [visibleWeeks]);
 
   const currentWeekNum = useMemo(() => {
     const nums = visibleWeeks.map((w) => w.weekNumber);
@@ -199,6 +204,7 @@ export const ProgrammePage: React.FC = () => {
     if (!activeWeekObj) return;
     await updateWeek(activeWeekObj.id, {
       name: weekNameInput.trim() || activeWeekObj.name,
+      phaseName: weekPhaseInput.trim() || resolveWeekPhaseAndTitle(activeWeekObj).phaseName,
       description: weekDescInput.trim(),
     });
     setEditingWeekMeta(false);
@@ -257,11 +263,11 @@ export const ProgrammePage: React.FC = () => {
     if (pendingAction.type === 'delete_week' && activeWeekObj) {
       return {
         variant: 'danger' as const,
-        title: 'Delete Workout Week?',
-        targetName: activeWeekObj.name,
-        description: `You are about to permanently delete Week ${activeWeekObj.weekNumber} and its unstarted scheduled sessions.`,
+        title: 'Delete Training Microcycle?',
+        targetName: `${resolveWeekPhaseAndTitle(activeWeekObj).phaseName} · ${formatMicrocycleLabel(activeWeekObj.weekNumber)}`,
+        description: `You are about to permanently delete ${formatMicrocycleLabel(activeWeekObj.weekNumber)} and its unstarted scheduled sessions.`,
         consequence:
-          'Weeks containing completed workout sessions are protected and cannot be deleted. Historical records are never removed.',
+          'Microcycles containing completed workout sessions are protected and cannot be deleted. Historical records are never removed.',
         confirmLabel: 'Confirm Delete',
       };
     }
@@ -269,13 +275,13 @@ export const ProgrammePage: React.FC = () => {
       const archiving = pendingAction.nextStatus === 'archived';
       return {
         variant: 'warning' as const,
-        title: archiving ? 'Archive Programme Week?' : 'Restore Programme Week?',
-        targetName: activeWeekObj.name,
+        title: archiving ? 'Archive Training Microcycle?' : 'Restore Training Microcycle?',
+        targetName: `${resolveWeekPhaseAndTitle(activeWeekObj).phaseName} · ${formatMicrocycleLabel(activeWeekObj.weekNumber)}`,
         description: archiving
-          ? 'This week will move to your Archived Programmes view.'
-          : 'This week will return to your Active Programmes view.',
+          ? 'This microcycle will move to your Archived Programmes view.'
+          : 'This microcycle will return to your Active Programmes view.',
         consequence: 'All historical workout sessions, sets, and analytics remain completely intact.',
-        confirmLabel: archiving ? 'Confirm Archive' : 'Restore Week',
+        confirmLabel: archiving ? 'Confirm Archive' : 'Restore Microcycle',
       };
     }
     if (pendingAction.type === 'delete_session') {
@@ -326,16 +332,17 @@ export const ProgrammePage: React.FC = () => {
             {plan.splitFormat}
           </p>
           <h1 className="text-2xl font-bold text-[#F4F5F7] mt-1">Programme Builder</h1>
+          <p className="text-xs text-[#9CA3AF] mt-1">{MICROCYCLE_EXPLANATION}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <CalendarPlus className="h-4 w-4" />
-            <span>New Week</span>
+            <span>New Microcycle</span>
           </Button>
           <Button variant="secondary" size="sm" onClick={() => setCopyOpen(true)}>
             <Copy className="h-4 w-4" />
-            <span>Copy Week</span>
+            <span>Copy Microcycle</span>
           </Button>
         </div>
       </div>
@@ -374,25 +381,35 @@ export const ProgrammePage: React.FC = () => {
           </button>
         </div>
 
-        {visibleWeeks.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {visibleWeeks.map((wObj) => (
-              <button
-                key={wObj.id}
-                type="button"
-                onClick={() => {
-                  setSelectedWeek(wObj.weekNumber);
-                  setEditingWeekMeta(false);
-                }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
-                  wObj.weekNumber === currentWeekNum
-                    ? 'bg-[#C4F82A] text-[#0D0E10] border-[#C4F82A]'
-                    : 'bg-[#15171B] text-[#9CA3AF] border-[#262A32] hover:text-[#F4F5F7]'
-                }`}
+        {phaseGroups.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 pb-1">
+            {phaseGroups.map((pg) => (
+              <div
+                key={pg.phaseName}
+                className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#262A32] bg-[#121418] px-2.5 py-1.5"
               >
-                <span>Week {wObj.weekNumber}</span>
-                {wObj.status === 'archived' && <Archive className="h-3 w-3" />}
-              </button>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF] pr-1">
+                  {pg.phaseName}
+                </span>
+                {pg.microcycles.map((wObj) => (
+                  <button
+                    key={wObj.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedWeek(wObj.weekNumber);
+                      setEditingWeekMeta(false);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                      wObj.weekNumber === currentWeekNum
+                        ? 'bg-[#C4F82A] text-[#0D0E10] border-[#C4F82A]'
+                        : 'bg-[#15171B] text-[#9CA3AF] border-[#262A32] hover:text-[#F4F5F7]'
+                    }`}
+                  >
+                    <span>{formatMicrocycleLabel(wObj.weekNumber)}</span>
+                    {wObj.status === 'archived' && <Archive className="h-3 w-3" />}
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
         )}
@@ -458,21 +475,30 @@ export const ProgrammePage: React.FC = () => {
           <Card className="p-4 sm:p-5 space-y-3">
             {editingWeekMeta && activeWeekObj ? (
               <form onSubmit={(e) => void handleSaveWeekMeta(e)} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={weekPhaseInput}
+                    onChange={(e) => setWeekPhaseInput(e.target.value)}
+                    aria-label="Training phase"
+                    placeholder="Training Phase (e.g. Foundation Block)"
+                    className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
+                  />
                   <input
                     type="text"
                     required
                     value={weekNameInput}
                     onChange={(e) => setWeekNameInput(e.target.value)}
-                    aria-label="Week name"
+                    aria-label="Microcycle name"
                     className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
                   />
                   <input
                     type="text"
                     value={weekDescInput}
                     onChange={(e) => setWeekDescInput(e.target.value)}
-                    aria-label="Week description"
-                    placeholder="Week description"
+                    aria-label="Microcycle description"
+                    placeholder="Microcycle description"
                     className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
                   />
                 </div>
@@ -481,7 +507,7 @@ export const ProgrammePage: React.FC = () => {
                     Cancel
                   </Button>
                   <Button type="submit" size="sm">
-                    Save Week
+                    Save Microcycle
                   </Button>
                 </div>
               </form>
@@ -535,9 +561,10 @@ export const ProgrammePage: React.FC = () => {
                       items={[
                         {
                           id: 'edit-week',
-                          label: 'Edit Week Details',
+                          label: 'Edit Microcycle Details',
                           icon: Edit3,
                           onSelect: () => {
+                            setWeekPhaseInput(activeWeekIdentity.phaseName);
                             setWeekNameInput(activeWeekObj.name);
                             setWeekDescInput(activeWeekObj.description);
                             setEditingWeekMeta(true);
@@ -545,7 +572,7 @@ export const ProgrammePage: React.FC = () => {
                         },
                         {
                           id: 'archive-week',
-                          label: activeWeekObj.status === 'archived' ? 'Restore to Active' : 'Archive Week',
+                          label: activeWeekObj.status === 'archived' ? 'Restore to Active' : 'Archive Microcycle',
                           icon: activeWeekObj.status === 'archived' ? ArchiveRestore : Archive,
                           tone: activeWeekObj.status === 'archived' ? 'default' : 'warning',
                           onSelect: () =>
@@ -556,7 +583,7 @@ export const ProgrammePage: React.FC = () => {
                         },
                         {
                           id: 'delete-week',
-                          label: 'Delete Week…',
+                          label: 'Delete Microcycle…',
                           icon: Trash2,
                           tone: 'danger',
                           onSelect: () => setPendingAction({ type: 'delete_week' }),

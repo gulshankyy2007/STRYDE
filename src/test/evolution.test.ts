@@ -167,8 +167,10 @@ describe('STRYDE Evolution: CRUD, Duplication, Dynamic Sets, Analytics & CSV', (
     expect(latAnalytics.records.maxWeightKg).toBe(20);
     expect(latAnalytics.records.maxSessionVolumeKg).toBe(800); // 20 kg * 40 reps
 
-    const csv = exportWorkoutsToCSV(sessions, logs, sets);
-    expect(csv).toContain('Session Date,Week,Session Title');
+    const weeks = cloudStore.getSnapshot().workoutWeeks;
+    const csv = exportWorkoutsToCSV(sessions, logs, sets, weeks);
+    expect(csv).toContain('Session Date,Training Phase,Training Microcycle,Session Title');
+    expect(csv).toContain('Microcycle 1');
     expect(csv).toContain('Dumbbell Bench Press');
     expect(csv).toContain('12/10');
   });

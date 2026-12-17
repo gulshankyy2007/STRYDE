@@ -33,7 +33,7 @@ describe('STRYDE UI rendering, workbook compliance & analytics regression checks
     await waitFor(() => {
       expect(screen.getByText(/Ready to train, Demo Athlete/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Week 3 Completion/i)).toBeInTheDocument();
+    expect(screen.getByText(/Microcycle 3 Completion/i)).toBeInTheDocument();
   });
 
   it('renders WorkoutSessionPage table without Equipment & Setup Cues column', async () => {

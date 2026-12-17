@@ -190,8 +190,8 @@ describe('Calendar Date & Weekday Consistency', () => {
       </MemoryRouter>
     );
 
-    // Switch to Week 2
-    const wk2Btn = screen.getByRole('button', { name: /Week 2/i });
+    // Switch to Microcycle 2
+    const wk2Btn = screen.getByRole('button', { name: /Microcycle 2/i });
     await user.click(wk2Btn);
 
     // Displayed range agrees with actual Week 2 sessions
@@ -265,8 +265,8 @@ describe('Calendar Date & Weekday Consistency', () => {
       return dateEls.map((el) => el.textContent?.trim() ?? '');
     };
 
-    // Switch to Week 1 and verify exact DOM card order
-    await user.click(screen.getByRole('button', { name: /Week 1/i }));
+    // Switch to Microcycle 1 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Microcycle 1/i }));
     expect(extractRenderedDates()).toEqual([
       '2026-11-23',
       '2026-11-24',
@@ -278,8 +278,8 @@ describe('Calendar Date & Weekday Consistency', () => {
     ]);
     expect(screen.getByText(/2026-11-23 → 2026-12-05/)).toBeInTheDocument();
 
-    // Switch to Week 2 and verify exact DOM card order
-    await user.click(screen.getByRole('button', { name: /Week 2/i }));
+    // Switch to Microcycle 2 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Microcycle 2/i }));
     const wk2Rendered = extractRenderedDates();
     expect(wk2Rendered).toEqual([
       '2026-12-09',
@@ -298,7 +298,7 @@ describe('Calendar Date & Weekday Consistency', () => {
     // Template weekday in sessionSubtitle must be normalized to actual calendar weekday while preserving focus parenthetical
     expect(
       formatSessionCalendarSubtitle(2, '2026-12-09', false, 'Week 2 — Monday (Upper Power & Overload)')
-    ).toBe('Week 2 — Wednesday (Upper Power & Overload)');
+    ).toBe('Microcycle 2 — Wednesday (Upper Power & Overload)');
 
     // Workbook 7-day weekly split structure check
     expect(STANDARD_WEEKLY_SCHEDULE.map((d) => [d.dayName, d.templateCode, d.isPreMatch, d.isRecovery])).toEqual([
@@ -458,7 +458,7 @@ describe('Calendar Date & Weekday Consistency', () => {
 
     expect(resolveWeekPhaseAndTitle(snap.workoutWeeks[0])).toEqual({
       phaseName: 'Foundation Block',
-      weekTitle: 'Week 1',
+      weekTitle: 'Microcycle 1',
     });
 
     const calGroups = groupSessionsByCalendarWeek(wk1Items);
@@ -474,11 +474,11 @@ describe('Calendar Date & Weekday Consistency', () => {
       </MemoryRouter>
     );
 
-    await user.click(screen.getByRole('button', { name: /Week 1/i }));
+    await user.click(screen.getByRole('button', { name: /Microcycle 1/i }));
 
-    // Training Phase badge and Week 1 heading are separate
-    expect(screen.getByText('Foundation Block')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Week 1' })).toBeInTheDocument();
+    // Training Phase badge and Microcycle 1 heading are separate
+    expect(screen.getAllByText('Foundation Block').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Microcycle 1' })).toBeInTheDocument();
 
     // Two Monday-Sunday calendar week sub-headers are rendered
     expect(screen.getByText('Calendar Week 1')).toBeInTheDocument();

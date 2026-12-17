@@ -11,15 +11,21 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useCloudStore } from '../services/cloudStore';
-import { computeDashboardMetrics } from '../services/analyticsService';
+import { computeDashboardMetrics, computePhaseAnalyticsSeries } from '../services/analyticsService';
 import { startSessionFromSchedule } from '../services/workoutRepository';
-import { getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
+import {
+  formatMicrocycleLabel,
+  getWeekdayNameFromISO,
+  resolveMicrocyclePhaseMap,
+  sortScheduledChronologically,
+} from '../utils/calendarDate';
 import { Badge, Button, Card, PageHeader } from '../components/ui/primitives';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     user,
+    workoutWeeks,
     scheduledWorkouts,
     workoutSessions,
     exerciseLogs: logs,
@@ -41,10 +47,15 @@ export const DashboardPage: React.FC = () => {
   }
 
   const metrics = computeDashboardMetrics(sessions, logs, sets, scheduled);
+  const phaseByWeek = resolveMicrocyclePhaseMap(workoutWeeks);
+  const phaseSeries = computePhaseAnalyticsSeries(scheduled, sessions, logs, sets, workoutWeeks);
 
   const activeWeekNum =
     scheduled.find((s) => s.status === 'in_progress' || s.status === 'pending')?.weekNumber ??
     Math.max(...scheduled.map((s) => s.weekNumber), 1);
+
+  const activePhaseName = phaseByWeek.get(activeWeekNum) ?? 'Training Phase';
+  const activePhaseStats = phaseSeries.find((p) => p.phaseName === activePhaseName);
 
   const currentWeekItems = scheduled.filter((s) => s.weekNumber === activeWeekNum);
   const trainingDaysInWeek = currentWeekItems.filter((s) => !s.isRecoveryDay);
@@ -83,7 +94,7 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-6 min-w-0">
       <PageHeader
-        eyebrow={`Week ${activeWeekNum} · Training Overview`}
+        eyebrow={`${activePhaseName} · ${formatMicrocycleLabel(activeWeekNum)}`}
         title={`Ready to train, ${athleteName}`}
         subtitle="Your training. Your progress. Your journey."
         actions={
@@ -127,8 +138,10 @@ export const DashboardPage: React.FC = () => {
               {todayTarget?.title ?? 'No workout scheduled'}
             </h2>
             <p className="text-sm text-[#9CA3AF] leading-relaxed">
-              <span className="text-[#F4F5F7] font-medium">Week {todayTarget?.weekNumber}</span> ·{' '}
-              {todayTarget ? getWeekdayNameFromISO(todayTarget.scheduledDate) : ''} ({todayTarget?.scheduledDate}) — {todayTarget?.focusLabel}
+              <span className="text-[#F4F5F7] font-medium">
+                {todayTarget ? `${phaseByWeek.get(todayTarget.weekNumber) ?? activePhaseName} · ${formatMicrocycleLabel(todayTarget.weekNumber)}` : ''}
+              </span>{' '}
+              · {todayTarget ? getWeekdayNameFromISO(todayTarget.scheduledDate) : ''} ({todayTarget?.scheduledDate}) — {todayTarget?.focusLabel}
             </p>
           </div>
 
@@ -156,29 +169,40 @@ export const DashboardPage: React.FC = () => {
           </div>
         </Card>
 
-        {/* Weekly Completion & Performance Summary Card */}
+        {/* Microcycle & Phase Completion Summary Card */}
         <Card className="p-5 flex flex-col justify-between gap-4">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                Week {activeWeekNum} Completion
-              </span>
-              <Flame className="h-4 w-4 text-[#C4F82A]" />
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                  {formatMicrocycleLabel(activeWeekNum)} Completion
+                </span>
+                <Flame className="h-4 w-4 text-[#C4F82A]" />
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-3xl font-bold font-display tabular-nums text-[#F4F5F7]">
+                  {completionPct}%
+                </span>
+                <span className="text-xs text-[#9CA3AF] tabular-nums">
+                  {completedInWeek} / {trainingDaysInWeek.length} sessions
+                </span>
+              </div>
+              <div className="mt-2.5 h-2 w-full rounded-full bg-[#0D0E10] overflow-hidden border border-[#262A32]">
+                <div
+                  className="h-full bg-[#C4F82A] transition-all duration-300"
+                  style={{ width: `${completionPct}%` }}
+                />
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-3xl font-bold font-display tabular-nums text-[#F4F5F7]">
-                {completionPct}%
-              </span>
-              <span className="text-xs text-[#9CA3AF] tabular-nums">
-                {completedInWeek} / {trainingDaysInWeek.length} sessions
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full rounded-full bg-[#0D0E10] overflow-hidden border border-[#262A32]">
-              <div
-                className="h-full bg-[#C4F82A] transition-all duration-300"
-                style={{ width: `${completionPct}%` }}
-              />
-            </div>
+
+            {activePhaseStats && (
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-[#262A32]/60">
+                <span className="text-[#9CA3AF]">Phase: {activePhaseName}</span>
+                <span className="font-semibold text-[#F4F5F7] tabular-nums">
+                  {activePhaseStats.completionPct}% ({activePhaseStats.completedWorkouts}/{activePhaseStats.totalWorkouts})
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-3 border-t border-[#262A32]">
@@ -220,12 +244,12 @@ export const DashboardPage: React.FC = () => {
               onClick={() => navigate('/programme')}
               className="text-xs font-semibold text-[#C4F82A] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
-              View Week <ArrowRight className="h-3.5 w-3.5" />
+              View Programme <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
           {upcomingItems.length === 0 ? (
             <p className="text-sm text-[#9CA3AF]">
-              All scheduled sessions for this block are complete. Create or copy a week in Programme.
+              All scheduled sessions for this microcycle are complete. Create or copy a microcycle in Programme.
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -242,6 +266,7 @@ export const DashboardPage: React.FC = () => {
                       <span className="text-xs text-[#9CA3AF] tabular-nums">
                         {item.scheduledDate}
                       </span>
+                      <Badge variant="default">M{item.weekNumber}</Badge>
                       {item.isPreMatch && <Badge variant="warning">Pre-Match</Badge>}
                     </div>
                     <p className="text-sm font-medium text-[#F4F5F7] mt-0.5">
@@ -293,7 +318,7 @@ export const DashboardPage: React.FC = () => {
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-[#F4F5F7]">{sess.title}</p>
                     <p className="text-xs text-[#9CA3AF] tabular-nums">
-                      Week {sess.weekNumber} · {sess.sessionDate}
+                      {phaseByWeek.get(sess.weekNumber) ?? 'Training Phase'} · {formatMicrocycleLabel(sess.weekNumber)} · {sess.sessionDate}
                     </p>
                   </div>
                 </div>

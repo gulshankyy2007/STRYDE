@@ -4,7 +4,13 @@ import type {
   ScheduledWorkout,
   SetRecord,
   WorkoutSession,
+  WorkoutWeek,
 } from '../types/workout';
+import {
+  formatMicrocycleLabel,
+  getCalendarWeekBounds,
+  resolveMicrocyclePhaseMap,
+} from '../utils/calendarDate';
 
 export interface ExerciseProgressPoint {
   sessionId: string;
@@ -145,7 +151,7 @@ export function computeExerciseAnalytics(
     points.push({
       sessionId: sess.id,
       date: sess.sessionDate,
-      weekLabel: `Wk ${sess.weekNumber}`,
+      weekLabel: formatMicrocycleLabel(sess.weekNumber),
       workingWeightKg: sessionMaxWeight,
       totalReps,
       completedSets: completed.length,
@@ -262,12 +268,14 @@ export function computeMuscleGroupDistribution(
   }));
 }
 
-export function computeWeeklyAnalyticsSeries(
+export function computeMicrocycleAnalyticsSeries(
   scheduled: ScheduledWorkout[],
   sessions: WorkoutSession[],
   logs: ExerciseLog[],
-  sets: SetRecord[]
+  sets: SetRecord[],
+  workoutWeeks: WorkoutWeek[] = []
 ) {
+  const phaseByWeek = resolveMicrocyclePhaseMap(workoutWeeks);
   const weekNums = Array.from(new Set(scheduled.map((s) => s.weekNumber))).sort((a, b) => a - b);
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const logById = new Map(logs.map((l) => [l.id, l]));
@@ -297,7 +305,9 @@ export function computeWeeklyAnalyticsSeries(
     }
 
     return {
-      week: `Week ${wk}`,
+      week: `M${wk}`,
+      microcycleLabel: formatMicrocycleLabel(wk),
+      phaseName: phaseByWeek.get(wk) ?? 'Unassigned Phase',
       weekNumber: wk,
       completedWorkouts,
       skippedWorkouts,
@@ -309,6 +319,127 @@ export function computeWeeklyAnalyticsSeries(
       skippedSets,
     };
   });
+}
+
+export const computeWeeklyAnalyticsSeries = computeMicrocycleAnalyticsSeries;
+
+export function computePhaseAnalyticsSeries(
+  scheduled: ScheduledWorkout[],
+  sessions: WorkoutSession[],
+  logs: ExerciseLog[],
+  sets: SetRecord[],
+  workoutWeeks: WorkoutWeek[]
+) {
+  const microcycles = computeMicrocycleAnalyticsSeries(
+    scheduled,
+    sessions,
+    logs,
+    sets,
+    workoutWeeks
+  );
+  const phaseMap = new Map<
+    string,
+    {
+      phaseName: string;
+      microcycleCount: number;
+      completedWorkouts: number;
+      totalWorkouts: number;
+      volumeKg: number;
+      completedSets: number;
+    }
+  >();
+
+  for (const m of microcycles) {
+    const cur = phaseMap.get(m.phaseName) ?? {
+      phaseName: m.phaseName,
+      microcycleCount: 0,
+      completedWorkouts: 0,
+      totalWorkouts: 0,
+      volumeKg: 0,
+      completedSets: 0,
+    };
+    cur.microcycleCount += 1;
+    cur.completedWorkouts += m.completedWorkouts;
+    cur.totalWorkouts += m.totalWorkouts;
+    cur.volumeKg += m.volumeKg;
+    cur.completedSets += m.completedSets;
+    phaseMap.set(m.phaseName, cur);
+  }
+
+  return Array.from(phaseMap.values()).map((p) => ({
+    ...p,
+    completionPct: p.totalWorkouts > 0 ? Math.round((p.completedWorkouts / p.totalWorkouts) * 100) : 0,
+  }));
+}
+
+export function computeCalendarWeekActivity(
+  scheduled: ScheduledWorkout[],
+  sessions: WorkoutSession[],
+  logs: ExerciseLog[],
+  sets: SetRecord[]
+) {
+  const logById = new Map(logs.map((l) => [l.id, l]));
+  const map = new Map<
+    string,
+    {
+      startDate: string;
+      endDate: string;
+      scheduledWorkouts: number;
+      completedWorkouts: number;
+      volumeKg: number;
+      completedSets: number;
+    }
+  >();
+
+  const ensureWeek = (dateISO: string) => {
+    const bounds = getCalendarWeekBounds(dateISO);
+    const key = `${bounds.startDate}..${bounds.endDate}`;
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        startDate: bounds.startDate,
+        endDate: bounds.endDate,
+        scheduledWorkouts: 0,
+        completedWorkouts: 0,
+        volumeKg: 0,
+        completedSets: 0,
+      };
+      map.set(key, entry);
+    }
+    return entry;
+  };
+
+  for (const sw of scheduled) {
+    if (sw.isRecoveryDay) continue;
+    const entry = ensureWeek(sw.scheduledDate);
+    entry.scheduledWorkouts += 1;
+    if (sw.status === 'completed') entry.completedWorkouts += 1;
+  }
+
+  const sessionWeekKey = new Map<string, string>();
+  for (const sess of sessions) {
+    const entry = ensureWeek(sess.sessionDate);
+    sessionWeekKey.set(sess.id, `${entry.startDate}..${entry.endDate}`);
+  }
+
+  for (const sr of sets) {
+    if (!sr.isCompleted || sr.status === 'skipped') continue;
+    const key = sessionWeekKey.get(sr.sessionId);
+    if (!key) continue;
+    const entry = map.get(key);
+    const log = logById.get(sr.exerciseLogId);
+    if (!entry) continue;
+    entry.completedSets += 1;
+    if (log) entry.volumeKg += computeSetVolumeKg(sr, log);
+  }
+
+  return Array.from(map.values())
+    .map((e) => ({
+      ...e,
+      label: `${e.startDate} → ${e.endDate}`,
+      volumeKg: Math.round(e.volumeKg),
+    }))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
 function escapeCsvField(val: string | number | null | undefined): string {
@@ -323,11 +454,14 @@ function escapeCsvField(val: string | number | null | undefined): string {
 export function exportWorkoutsToCSV(
   sessions: WorkoutSession[],
   logs: ExerciseLog[],
-  sets: SetRecord[]
+  sets: SetRecord[],
+  workoutWeeks: WorkoutWeek[] = []
 ): string {
+  const phaseByWeek = resolveMicrocyclePhaseMap(workoutWeeks);
   const headers = [
     'Session Date',
-    'Week',
+    'Training Phase',
+    'Training Microcycle',
     'Session Title',
     'Session Status',
     'Exercise',
@@ -363,6 +497,8 @@ export function exportWorkoutsToCSV(
 
   const sortedSessions = [...sessions].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate));
   for (const sess of sortedSessions) {
+    const phaseName = phaseByWeek.get(sess.weekNumber) ?? 'Unassigned Phase';
+    const microcycleLabel = formatMicrocycleLabel(sess.weekNumber);
     const sessLogs = (logsBySession.get(sess.id) ?? []).sort((a, b) => a.orderIndex - b.orderIndex);
     for (const log of sessLogs) {
       const logSets = (setsByLog.get(log.id) ?? []).sort((a, b) => a.setNumber - b.setNumber);
@@ -370,7 +506,8 @@ export function exportWorkoutsToCSV(
         rows.push(
           [
             sess.sessionDate,
-            `Week ${sess.weekNumber}`,
+            phaseName,
+            microcycleLabel,
             sess.title,
             sess.status,
             log.exerciseName,
@@ -395,7 +532,8 @@ export function exportWorkoutsToCSV(
           rows.push(
             [
               sess.sessionDate,
-              `Week ${sess.weekNumber}`,
+              phaseName,
+              microcycleLabel,
               sess.title,
               sess.status,
               log.exerciseName,

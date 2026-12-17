@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { formatLocalDateISO, getWeekdayNameFromISO, sortScheduledChronologically } from '../utils/calendarDate';
+import {
+  formatLocalDateISO,
+  formatMicrocycleLabel,
+  getWeekdayNameFromISO,
+  groupSessionsByCalendarWeek,
+  resolveMicrocyclePhaseMap,
+  sortScheduledChronologically,
+} from '../utils/calendarDate';
 import {
   Area,
   AreaChart,
@@ -36,11 +43,13 @@ import { completeSession, reopenSession } from '../services/workoutRepository';
 import { useUndoToast } from '../components/ui/UndoProvider';
 import { ReopenSessionDialog } from '../components/workout/ReopenSessionDialog';
 import {
+  computeCalendarWeekActivity,
   computeDashboardMetrics,
   computeExerciseAnalytics,
+  computeMicrocycleAnalyticsSeries,
   computeMuscleGroupDistribution,
+  computePhaseAnalyticsSeries,
   computeSetVolumeKg,
-  computeWeeklyAnalyticsSeries,
   exportWorkoutsToCSV,
 } from '../services/analyticsService';
 import { Badge, Button, Card, PageHeader } from '../components/ui/primitives';
@@ -57,6 +66,8 @@ export const HistoryAnalyticsPage: React.FC = () => {
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [phaseFilter, setPhaseFilter] = useState<string>('All');
+  const [microcycleFilter, setMicrocycleFilter] = useState<string>('All');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [reopenTarget, setReopenTarget] = useState<{ id: string; title: string; sessionDate: string } | null>(null);
   const [reopenLoading, setReopenLoading] = useState(false);
@@ -71,12 +82,28 @@ export const HistoryAnalyticsPage: React.FC = () => {
   }, [searchParams]);
 
   const {
+    workoutWeeks,
     workoutSessions,
     exerciseLogs: logs,
     setRecords: sets,
     scheduledWorkouts,
     exerciseLibrary: library,
   } = useCloudStore();
+  const phaseByWeek = useMemo(() => resolveMicrocyclePhaseMap(workoutWeeks), [workoutWeeks]);
+  const phaseOptions = useMemo(
+    () => Array.from(new Set(Array.from(phaseByWeek.values()))),
+    [phaseByWeek]
+  );
+  const microcycleOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...workoutWeeks.map((w) => w.weekNumber),
+          ...workoutSessions.map((s) => s.weekNumber),
+        ])
+      ).sort((a, b) => a - b),
+    [workoutWeeks, workoutSessions]
+  );
   const sessions = useMemo(
     () => [...workoutSessions].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate)),
     [workoutSessions]
@@ -99,9 +126,13 @@ export const HistoryAnalyticsPage: React.FC = () => {
       if (dateFrom && s.sessionDate < dateFrom) return false;
       if (dateTo && s.sessionDate > dateTo) return false;
       if (categoryFilter !== 'All' && s.templateCode !== categoryFilter) return false;
+      if (phaseFilter !== 'All' && (phaseByWeek.get(s.weekNumber) ?? 'Unassigned Phase') !== phaseFilter) {
+        return false;
+      }
+      if (microcycleFilter !== 'All' && String(s.weekNumber) !== microcycleFilter) return false;
       return true;
     });
-  }, [sessions, dateFrom, dateTo, categoryFilter]);
+  }, [sessions, dateFrom, dateTo, categoryFilter, phaseFilter, microcycleFilter, phaseByWeek]);
 
   const filteredLogs = useMemo(() => {
     if (!logs) return [];
@@ -140,13 +171,43 @@ export const HistoryAnalyticsPage: React.FC = () => {
     [selectedExercise, filteredSessions, filteredLogs, filteredSets, dateFrom, dateTo, sessions, logs, sets]
   );
 
-  const weeklySeries = useMemo(
+  const microcycleSeries = useMemo(
     () =>
       scheduled && sessions && logs && sets
-        ? computeWeeklyAnalyticsSeries(scheduled, filteredSessions, filteredLogs, filteredSets)
+        ? computeMicrocycleAnalyticsSeries(
+            scheduled,
+            filteredSessions,
+            filteredLogs,
+            filteredSets,
+            workoutWeeks
+          )
+        : [],
+    [scheduled, filteredSessions, filteredLogs, filteredSets, workoutWeeks, sessions, logs, sets]
+  );
+
+  const phaseSeries = useMemo(
+    () =>
+      scheduled && sessions && logs && sets
+        ? computePhaseAnalyticsSeries(
+            scheduled,
+            filteredSessions,
+            filteredLogs,
+            filteredSets,
+            workoutWeeks
+          )
+        : [],
+    [scheduled, filteredSessions, filteredLogs, filteredSets, workoutWeeks, sessions, logs, sets]
+  );
+
+  const calendarWeekActivity = useMemo(
+    () =>
+      scheduled && sessions && logs && sets
+        ? computeCalendarWeekActivity(scheduled, filteredSessions, filteredLogs, filteredSets)
         : [],
     [scheduled, filteredSessions, filteredLogs, filteredSets, sessions, logs, sets]
   );
+
+  const calendarGroups = useMemo(() => groupSessionsByCalendarWeek(scheduled), [scheduled]);
 
   const muscleDist = useMemo(
     () => computeMuscleGroupDistribution(filteredLogs, filteredSets),
@@ -180,7 +241,7 @@ export const HistoryAnalyticsPage: React.FC = () => {
 
   const handleExportCsv = () => {
     if (!sessions || !logs || !sets) return;
-    const csv = exportWorkoutsToCSV(filteredSessions, filteredLogs, filteredSets);
+    const csv = exportWorkoutsToCSV(filteredSessions, filteredLogs, filteredSets, workoutWeeks);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -242,7 +303,7 @@ export const HistoryAnalyticsPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
           <select
             aria-label="Filter by workout split"
             value={categoryFilter}
@@ -254,6 +315,32 @@ export const HistoryAnalyticsPage: React.FC = () => {
             <option value="W2">W2: Shoulders & Arms</option>
             <option value="W3">W3: Legs & Core</option>
             <option value="CUSTOM">Custom</option>
+          </select>
+          <select
+            aria-label="Filter by training phase"
+            value={phaseFilter}
+            onChange={(e) => setPhaseFilter(e.target.value)}
+            className="w-full rounded-lg border border-[#262A32] bg-[#15171B] px-3 py-2 text-[#F4F5F7]"
+          >
+            <option value="All">All Training Phases</option>
+            {phaseOptions.map((ph) => (
+              <option key={ph} value={ph}>
+                {ph}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by microcycle"
+            value={microcycleFilter}
+            onChange={(e) => setMicrocycleFilter(e.target.value)}
+            className="w-full rounded-lg border border-[#262A32] bg-[#15171B] px-3 py-2 text-[#F4F5F7]"
+          >
+            <option value="All">All Microcycles</option>
+            {microcycleOptions.map((wk) => (
+              <option key={wk} value={String(wk)}>
+                {formatMicrocycleLabel(wk)}
+              </option>
+            ))}
           </select>
           <input
             type="date"
@@ -312,72 +399,131 @@ export const HistoryAnalyticsPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 1: OVERVIEW (Volume & Sets) */}
+      {/* TAB 1: OVERVIEW (Volume, Microcycles, Phases & Calendar Weeks) */}
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="p-4 sm:p-5 space-y-3 min-w-0">
-            <div>
-              <h2 className="text-base font-semibold text-[#F4F5F7]">Weekly Working Volume Trend</h2>
-              <p className="text-xs text-[#9CA3AF] mt-0.5">
-                Volume = Working Weight × Reps (weighted working sets only).
-              </p>
-            </div>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={weeklySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#262A32" strokeDasharray="3 3" />
-                  <XAxis dataKey="week" stroke="#9CA3AF" fontSize={11} />
-                  <YAxis stroke="#9CA3AF" fontSize={11} width={52} tickFormatter={(v) => `${v}kg`} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15171B',
-                      borderColor: '#262A32',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                      color: '#F4F5F7',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="volumeKg"
-                    name="Volume (kg)"
-                    stroke="#C4F82A"
-                    fill="#C4F82A"
-                    fillOpacity={0.18}
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-4 sm:p-5 space-y-3 min-w-0">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F5F7]">Volume by Microcycle</h2>
+                <p className="text-xs text-[#9CA3AF] mt-0.5">
+                  Volume = Working Weight × Reps per training microcycle (weighted working sets only).
+                </p>
+              </div>
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={microcycleSeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                    <CartesianGrid stroke="#262A32" strokeDasharray="3 3" />
+                    <XAxis dataKey="week" stroke="#9CA3AF" fontSize={11} />
+                    <YAxis stroke="#9CA3AF" fontSize={11} width={52} tickFormatter={(v) => `${v}kg`} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#15171B',
+                        borderColor: '#262A32',
+                        borderRadius: '0.5rem',
+                        fontSize: '12px',
+                        color: '#F4F5F7',
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="volumeKg"
+                      name="Volume (kg)"
+                      stroke="#C4F82A"
+                      fill="#C4F82A"
+                      fillOpacity={0.18}
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
 
-          <Card className="p-4 sm:p-5 space-y-3 min-w-0">
-            <div>
-              <h2 className="text-base font-semibold text-[#F4F5F7]">Weekly Working Sets</h2>
-              <p className="text-xs text-[#9CA3AF] mt-0.5">Completed vs. skipped working sets per week.</p>
-            </div>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weeklySeries} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="#262A32" strokeDasharray="3 3" />
-                  <XAxis dataKey="week" stroke="#9CA3AF" fontSize={11} />
-                  <YAxis stroke="#9CA3AF" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#15171B',
-                      borderColor: '#262A32',
-                      borderRadius: '0.5rem',
-                      fontSize: '12px',
-                      color: '#F4F5F7',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  <Bar dataKey="completedSets" name="Completed Sets" stackId="sets" fill="#C4F82A" />
-                  <Bar dataKey="skippedSets" name="Skipped Sets" stackId="sets" fill="#EF4444" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
+            <Card className="p-4 sm:p-5 space-y-3 min-w-0">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F5F7]">Working Sets by Microcycle</h2>
+                <p className="text-xs text-[#9CA3AF] mt-0.5">Completed vs. skipped working sets per microcycle.</p>
+              </div>
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={microcycleSeries} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                    <CartesianGrid stroke="#262A32" strokeDasharray="3 3" />
+                    <XAxis dataKey="week" stroke="#9CA3AF" fontSize={11} />
+                    <YAxis stroke="#9CA3AF" fontSize={11} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#15171B',
+                        borderColor: '#262A32',
+                        borderRadius: '0.5rem',
+                        fontSize: '12px',
+                        color: '#F4F5F7',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Bar dataKey="completedSets" name="Completed Sets" stackId="sets" fill="#C4F82A" />
+                    <Bar dataKey="skippedSets" name="Skipped Sets" stackId="sets" fill="#EF4444" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-4 sm:p-5 space-y-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F5F7]">Phase Progress</h2>
+                <p className="text-xs text-[#9CA3AF] mt-0.5">
+                  Completion and volume aggregated by Training Phase.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                {phaseSeries.map((ph) => (
+                  <div
+                    key={ph.phaseName}
+                    className="rounded-lg border border-[#262A32] bg-[#0D0E10] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#F4F5F7]">{ph.phaseName}</p>
+                      <p className="text-[#9CA3AF] tabular-nums">
+                        {ph.microcycleCount} microcycle(s) · {ph.completedWorkouts}/{ph.totalWorkouts} sessions
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <p className="font-bold text-[#C4F82A]">{ph.completionPct}%</p>
+                      <p className="text-[#9CA3AF]">{ph.volumeKg.toLocaleString()} kg</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-4 sm:p-5 space-y-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F5F7]">Calendar Week Activity</h2>
+                <p className="text-xs text-[#9CA3AF] mt-0.5">
+                  Actual Monday–Sunday calendar weeks derived strictly from session dates.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                {calendarWeekActivity.map((cw) => (
+                  <div
+                    key={cw.label}
+                    className="rounded-lg border border-[#262A32] bg-[#0D0E10] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#F4F5F7] tabular-nums">{cw.label}</p>
+                      <p className="text-[#9CA3AF] tabular-nums">
+                        {cw.completedWorkouts}/{cw.scheduledWorkouts} workouts · {cw.completedSets} sets
+                      </p>
+                    </div>
+                    <span className="font-semibold text-[#F4F5F7] tabular-nums shrink-0">
+                      {cw.volumeKg.toLocaleString()} kg
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
         </div>
       )}
 
@@ -624,48 +770,68 @@ export const HistoryAnalyticsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {scheduled.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => {
-                  if (item.sessionId) navigate(`/session/${item.sessionId}`);
-                }}
-                className={`rounded-lg border p-3.5 space-y-2 transition-colors ${
-                  item.sessionId ? 'cursor-pointer hover:border-[#C4F82A]/50' : ''
-                } ${
-                  item.status === 'completed'
-                    ? 'border-[#22C55E]/40 bg-[#22C55E]/5'
-                    : item.status === 'skipped'
-                    ? 'border-[#EF4444]/40 bg-[#EF4444]/5'
-                    : item.status === 'recovery'
-                    ? 'border-[#262A32] bg-[#0D0E10] opacity-80'
-                    : 'border-[#262A32] bg-[#0D0E10]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#F4F5F7] tabular-nums">{item.scheduledDate}</span>
-                  <span className="text-[#9CA3AF]">Wk {item.weekNumber} · {getWeekdayNameFromISO(item.scheduledDate).slice(0, 3)}</span>
+          {calendarGroups.length === 0 ? (
+            <p className="text-sm text-[#9CA3AF]">No scheduled sessions recorded.</p>
+          ) : (
+            <div className="space-y-5">
+              {calendarGroups.map((group) => (
+                <div key={`${group.startDate}-${group.endDate}`} className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262A32] pb-1.5">
+                    <span className="text-xs font-semibold text-[#F4F5F7] tabular-nums">
+                      Calendar Week: {group.startDate} – {group.endDate}
+                    </span>
+                    <span className="text-[11px] text-[#9CA3AF] tabular-nums">
+                      {group.sessions.length} session{group.sessions.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {group.sessions.map((item) => (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          if (item.sessionId) navigate(`/session/${item.sessionId}`);
+                        }}
+                        className={`rounded-lg border p-3.5 space-y-2 transition-colors ${
+                          item.sessionId ? 'cursor-pointer hover:border-[#C4F82A]/50' : ''
+                        } ${
+                          item.status === 'completed'
+                            ? 'border-[#22C55E]/40 bg-[#22C55E]/5'
+                            : item.status === 'skipped'
+                            ? 'border-[#EF4444]/40 bg-[#EF4444]/5'
+                            : item.status === 'recovery'
+                            ? 'border-[#262A32] bg-[#0D0E10] opacity-80'
+                            : 'border-[#262A32] bg-[#0D0E10]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#F4F5F7] tabular-nums">{item.scheduledDate}</span>
+                          <span className="text-[#9CA3AF]">
+                            M{item.weekNumber} · {getWeekdayNameFromISO(item.scheduledDate).slice(0, 3)}
+                          </span>
+                        </div>
+                        <p className="text-sm font-medium text-[#F4F5F7]">{item.title}</p>
+                        <Badge
+                          variant={
+                            item.status === 'completed'
+                              ? 'success'
+                              : item.status === 'skipped'
+                              ? 'danger'
+                              : item.status === 'in_progress'
+                              ? 'accent'
+                              : item.status === 'recovery'
+                              ? 'default'
+                              : 'info'
+                          }
+                        >
+                          {item.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <p className="text-sm font-medium text-[#F4F5F7]">{item.title}</p>
-                <Badge
-                  variant={
-                    item.status === 'completed'
-                      ? 'success'
-                      : item.status === 'skipped'
-                      ? 'danger'
-                      : item.status === 'in_progress'
-                      ? 'accent'
-                      : item.status === 'recovery'
-                      ? 'default'
-                      : 'info'
-                  }
-                >
-                  {item.status}
-                </Badge>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 
@@ -712,7 +878,10 @@ export const HistoryAnalyticsPage: React.FC = () => {
                             </h3>
                             <p className="text-xs text-[#9CA3AF] mt-0.5">
                               <span className="tabular-nums text-[#F4F5F7] font-medium">{s.sessionDate}</span>
-                              {' · '}Week {s.weekNumber}
+                              {' · '}
+                              {phaseByWeek.get(s.weekNumber) ?? 'Training Phase'}
+                              {' · '}
+                              {formatMicrocycleLabel(s.weekNumber)}
                             </p>
                           </div>
                         </div>

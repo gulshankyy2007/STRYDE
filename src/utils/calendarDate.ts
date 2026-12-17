@@ -71,6 +71,13 @@ export function sortScheduledChronologically<
   );
 }
 
+export const MICROCYCLE_EXPLANATION =
+  'A microcycle is a structured training unit within a larger training phase.';
+
+export function formatMicrocycleLabel(weekNumber: number): string {
+  return `Microcycle ${weekNumber}`;
+}
+
 export function formatSessionCalendarSubtitle(
   weekNumber: number,
   sessionDate: string,
@@ -79,14 +86,14 @@ export function formatSessionCalendarSubtitle(
 ): string {
   const weekday = getWeekdayNameFromISO(sessionDate);
   const match = rawSubtitle?.match(
-    /^Week\s+\d+\s+[—-]\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(.*)$/i
+    /^(?:Week|Microcycle)\s+\d+\s+[—-]\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(.*)$/i
   );
   if (match) {
     const trailing = match[1] ?? '';
-    return `Week ${weekNumber} — ${weekday}${trailing}`;
+    return `Microcycle ${weekNumber} — ${weekday}${trailing}`;
   }
   if (!rawSubtitle) {
-    return `Week ${weekNumber} — ${weekday}${isPreMatch ? ' (Pre-Match Protocol)' : ''}`;
+    return `Microcycle ${weekNumber} — ${weekday}${isPreMatch ? ' (Pre-Match Protocol)' : ''}`;
   }
   return rawSubtitle;
 }
@@ -138,7 +145,7 @@ export function groupSessionsByCalendarWeek<
 }
 
 /**
- * Extracts a clean Training Phase name and Programme Week title without conflating the two.
+ * Extracts a clean Training Phase name and Training Microcycle title without conflating the two.
  */
 export function resolveWeekPhaseAndTitle(week: {
   weekNumber: number;
@@ -146,11 +153,38 @@ export function resolveWeekPhaseAndTitle(week: {
   phaseName?: string;
 }): { phaseName: string; weekTitle: string } {
   const explicitPhase = week.phaseName?.trim() ?? '';
-  const match = week.name.match(/^Week\s+\d+\s*[—-]\s*(.+)$/i);
+  const match = week.name.match(/^(?:Week|Microcycle)\s+\d+\s*[—-]\s*(.+)$/i);
   const inferredPhase = match ? match[1].trim() : '';
-  const phaseName = explicitPhase || inferredPhase || 'Training Block';
-  const weekTitle = `Week ${week.weekNumber}`;
+  const phaseName = explicitPhase || inferredPhase || 'Training Phase';
+  const weekTitle = formatMicrocycleLabel(week.weekNumber);
   return { phaseName, weekTitle };
+}
+
+export function resolveMicrocyclePhaseMap(
+  weeks: readonly { weekNumber: number; name: string; phaseName?: string }[]
+): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const w of weeks) {
+    map.set(w.weekNumber, resolveWeekPhaseAndTitle(w).phaseName);
+  }
+  return map;
+}
+
+export function groupWeeksByPhase<
+  T extends { weekNumber: number; name: string; phaseName?: string },
+>(weeks: readonly T[]): Array<{ phaseName: string; microcycles: T[] }> {
+  const sorted = [...weeks].sort((a, b) => a.weekNumber - b.weekNumber);
+  const byPhase = new Map<string, T[]>();
+  for (const w of sorted) {
+    const { phaseName } = resolveWeekPhaseAndTitle(w);
+    const list = byPhase.get(phaseName) ?? [];
+    list.push(w);
+    byPhase.set(phaseName, list);
+  }
+  return Array.from(byPhase.entries()).map(([phaseName, microcycles]) => ({
+    phaseName,
+    microcycles,
+  }));
 }
 
 export function detectScheduleGapsAndDuplicates(

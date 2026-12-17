@@ -43,8 +43,8 @@ export const CopyWeekModal: React.FC<CopyWeekModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setStartDate(defaultStartDate);
-    setDestName(`Week ${sourceWeekNumber + 1} — Copy`);
-    setDestDesc(`Copied from Week ${sourceWeekNumber}`);
+    setDestName(`Microcycle ${sourceWeekNumber + 1}`);
+    setDestDesc(`Copied from Microcycle ${sourceWeekNumber}`);
     setSelectedIds(sourceSessions.map((s) => s.id));
   }, [open, sourceWeekNumber, defaultStartDate, sourceSessions]);
 
@@ -101,7 +101,7 @@ export const CopyWeekModal: React.FC<CopyWeekModalProps> = ({
           <div className="flex items-center gap-2">
             <Copy className="h-4 w-4 text-[#C4F82A]" />
             <h2 id="copy-week-title" className="text-base font-semibold text-[#F4F5F7]">
-              Copy Week {sourceWeekNumber}
+              Copy Microcycle {sourceWeekNumber}
             </h2>
           </div>
           <button
@@ -193,7 +193,7 @@ export const CopyWeekModal: React.FC<CopyWeekModalProps> = ({
             <div className="rounded-xl border border-[#262A32] bg-[#0D0E10] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#C4F82A]">
-                  Copy Preview: Week {preview.sourceWeekNumber} → Week {preview.destinationWeekNumber}
+                  Copy Preview: Microcycle {preview.sourceWeekNumber} → Microcycle {preview.destinationWeekNumber}
                 </span>
                 <Badge variant="info">{preview.sessionsIncluded.length} sessions · {preview.totalExercises} exercises</Badge>
               </div>
@@ -337,12 +337,12 @@ export const CreateWeekModal: React.FC<CreateWeekModalProps> = ({
           )}
 
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[#9CA3AF]">Week Name</label>
+            <label className="text-xs font-medium text-[#9CA3AF]">Training Phase</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Week 4 — Intensity Block"
+              placeholder="e.g. Intensity Block"
               className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
             />
           </div>
@@ -462,7 +462,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       <Card className="w-full max-w-md p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-[#262A32] pb-3">
           <h2 id="session-modal-title" className="text-base font-semibold text-[#F4F5F7]">
-            {editing ? 'Edit Scheduled Session' : `Add Session to Week ${weekNumber}`}
+            {editing ? 'Edit Scheduled Session' : `Add Session to Microcycle ${weekNumber}`}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-[#9CA3AF]">
             <X className="h-4 w-4" />
@@ -565,13 +565,13 @@ export const SaveTemplateModal: React.FC<SaveTemplateModalProps> = ({
   weekNumber,
   onClose,
 }) => {
-  const [name, setName] = useState(`Week ${weekNumber} Template`);
+  const [name, setName] = useState(`Microcycle ${weekNumber} Template`);
   const [desc, setDesc] = useState('');
 
   useEffect(() => {
     if (open) {
-      setName(`Week ${weekNumber} Template`);
-      setDesc(`Saved from Week ${weekNumber}`);
+      setName(`Microcycle ${weekNumber} Template`);
+      setDesc(`Saved from Microcycle ${weekNumber}`);
     }
   }, [open, weekNumber]);
 
@@ -592,7 +592,7 @@ export const SaveTemplateModal: React.FC<SaveTemplateModalProps> = ({
     >
       <Card className="w-full max-w-md p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-[#262A32] pb-3">
-          <h2 className="text-base font-semibold text-[#F4F5F7]">Save Week {weekNumber} as Template</h2>
+          <h2 className="text-base font-semibold text-[#F4F5F7]">Save Microcycle {weekNumber} as Template</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-[#9CA3AF]">
             <X className="h-4 w-4" />
           </button>
