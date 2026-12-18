@@ -190,8 +190,8 @@ describe('Calendar Date & Weekday Consistency', () => {
       </MemoryRouter>
     );
 
-    // Switch to Microcycle 2
-    const wk2Btn = screen.getByRole('button', { name: /Microcycle 2/i });
+    // Switch to Week 2
+    const wk2Btn = screen.getByRole('button', { name: /Week 2/i });
     await user.click(wk2Btn);
 
     // Displayed range agrees with actual Week 2 sessions
@@ -265,8 +265,8 @@ describe('Calendar Date & Weekday Consistency', () => {
       return dateEls.map((el) => el.textContent?.trim() ?? '');
     };
 
-    // Switch to Microcycle 1 and verify exact DOM card order
-    await user.click(screen.getByRole('button', { name: /Microcycle 1/i }));
+    // Switch to Week 1 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Week 1/i }));
     expect(extractRenderedDates()).toEqual([
       '2026-11-23',
       '2026-11-24',
@@ -278,8 +278,8 @@ describe('Calendar Date & Weekday Consistency', () => {
     ]);
     expect(screen.getByText(/2026-11-23 → 2026-12-05/)).toBeInTheDocument();
 
-    // Switch to Microcycle 2 and verify exact DOM card order
-    await user.click(screen.getByRole('button', { name: /Microcycle 2/i }));
+    // Switch to Week 2 and verify exact DOM card order
+    await user.click(screen.getByRole('button', { name: /Week 2/i }));
     const wk2Rendered = extractRenderedDates();
     expect(wk2Rendered).toEqual([
       '2026-12-09',
@@ -474,11 +474,10 @@ describe('Calendar Date & Weekday Consistency', () => {
       </MemoryRouter>
     );
 
-    await user.click(screen.getByRole('button', { name: /Microcycle 1/i }));
+    await user.click(screen.getByRole('button', { name: /Week 1/i }));
 
-    // Training Phase badge and Microcycle 1 heading are separate
-    expect(screen.getAllByText('Foundation Block').length).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: 'Microcycle 1' })).toBeInTheDocument();
+    // Week 1 heading is displayed cleanly without Phase jargon
+    expect(screen.getByRole('heading', { name: 'Week 1' })).toBeInTheDocument();
 
     // Two Monday-Sunday calendar week sub-headers are rendered
     expect(screen.getByText('Calendar Week 1')).toBeInTheDocument();

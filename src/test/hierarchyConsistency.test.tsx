@@ -294,7 +294,7 @@ describe('STRYDE Training Phase -> Training Microcycle -> Calendar Week -> Sessi
     expect(csv).toContain('2026-12-03,Foundation Block,Microcycle 1,Upper B');
   });
 
-  it('DashboardPage displays active Training Phase and Microcycle completion consistently', async () => {
+  it('DashboardPage displays simplified athlete labels with accurate totals', async () => {
     const snap = cloudStore.getSnapshot();
     const metrics = computeDashboardMetrics(
       snap.workoutSessions,
@@ -310,15 +310,16 @@ describe('STRYDE Training Phase -> Training Microcycle -> Calendar Week -> Sessi
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Microcycle 3 Completion/i)).toBeInTheDocument();
+      expect(screen.getByText(/Current Schedule/i)).toBeInTheDocument();
     });
 
-    expect(screen.getAllByText(/Continuation Block/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Phase:\s*Continuation Block/i)).toBeInTheDocument();
+    expect(screen.getByText(/Upcoming Workouts/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Workout History/i).length).toBeGreaterThan(0);
     expect(screen.getByText(new RegExp(`${metrics.completedSessionsCount} sessions`))).toBeInTheDocument();
+    expect(screen.queryByText(/Microcycle/i)).not.toBeInTheDocument();
   });
 
-  it('HistoryAnalyticsPage filters by Training Phase and Microcycle and renders Calendar Weeks', async () => {
+  it('HistoryAnalyticsPage renders simplified analytics and Calendar Weeks', async () => {
     const user = userEvent.setup();
 
     render(
@@ -328,20 +329,12 @@ describe('STRYDE Training Phase -> Training Microcycle -> Calendar Week -> Sessi
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Volume by Microcycle')).toBeInTheDocument();
+      expect(screen.getByText('Training Volume')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Working Sets by Microcycle')).toBeInTheDocument();
-    expect(screen.getByText('Phase Progress')).toBeInTheDocument();
-    expect(screen.getByText('Calendar Week Activity')).toBeInTheDocument();
-
-    const phaseSelect = screen.getByLabelText('Filter by training phase');
-    await user.selectOptions(phaseSelect, 'Foundation Block');
-    expect((phaseSelect as HTMLSelectElement).value).toBe('Foundation Block');
-
-    const microcycleSelect = screen.getByLabelText('Filter by microcycle');
-    await user.selectOptions(microcycleSelect, '1');
-    expect((microcycleSelect as HTMLSelectElement).value).toBe('1');
+    expect(screen.getAllByText('Working Sets').length).toBeGreaterThan(0);
+    expect(screen.getByText('Weekly Activity')).toBeInTheDocument();
+    expect(screen.queryByText(/Microcycle/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Calendar/i }));
     await waitFor(() => {

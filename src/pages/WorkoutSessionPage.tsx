@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -18,8 +19,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCloudStore } from '../services/cloudStore';
-import { formatSessionCalendarSubtitle } from '../utils/calendarDate';
+import { cloudStore, useCloudStore } from '../services/cloudStore';
+import { getWeekdayNameFromISO, isValidISODateString } from '../utils/calendarDate';
 import {
   addDynamicSet,
   addExerciseToSession,
@@ -34,6 +35,7 @@ import {
   reorderSessionExercises,
   startSessionFromSchedule,
   updateExerciseLog,
+  updateSessionDate,
   updateSessionNote,
   updateSetDetails,
 } from '../services/workoutRepository';
@@ -42,17 +44,59 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useUndoToast } from '../components/ui/UndoProvider';
 import { ReopenSessionDialog } from '../components/workout/ReopenSessionDialog';
 import { Badge, Button, Card } from '../components/ui/primitives';
-import { parseRestSeconds, RestTimer } from '../components/workout/RestTimer';
 import type { ExerciseLog, SetRecord } from '../types/workout';
 
-// Removed unused PrevComparison and maxSetCols — replaced by PreviousExerciseComparison and responsive wrapping Working Sets cell
+interface ControlledWeightInputProps {
+  value: number | null | undefined;
+  onCommit: (raw: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  className?: string;
+}
+
+const ControlledWeightInput: React.FC<ControlledWeightInputProps> = ({
+  value,
+  onCommit,
+  ariaLabel,
+  placeholder = '—',
+  className = '',
+}) => {
+  const [draft, setDraft] = useState<string>(
+    value === null || value === undefined ? '' : String(value)
+  );
+
+  useEffect(() => {
+    setDraft(value === null || value === undefined ? '' : String(value));
+  }, [value]);
+
+  return (
+    <input
+      type="number"
+      step="0.5"
+      min="0"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onCommit(draft)}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
+};
 
 export const WorkoutSessionPage: React.FC = () => {
   const { sessionId: paramSessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
   const [mobileIdx, setMobileIdx] = useState(0);
   const [mobilePrevOpen, setMobilePrevOpen] = useState(false);
-  const [focusedLogId, setFocusedLogId] = useState<string | null>(null);
+  const [optimisticWeights, setOptimisticWeights] = useState<Record<string, number | null | undefined>>({});
+  const pendingWeightRef = useRef<Map<string, number | null>>(new Map());
+  const weightQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [dateEditing, setDateEditing] = useState(false);
+  const [dateDraft, setDateDraft] = useState('');
+  const [pendingDateConfirm, setPendingDateConfirm] = useState<string | null>(null);
+  const [dateSaving, setDateSaving] = useState(false);
   const [expandedPrevLogId, setExpandedPrevLogId] = useState<string | null>(null);
   const [prevData, setPrevData] = useState<Record<string, PreviousExerciseComparison | null>>({});
   const [addExOpen, setAddExOpen] = useState(false);
@@ -139,7 +183,6 @@ export const WorkoutSessionPage: React.FC = () => {
   useEffect(() => {
     setMobileIdx(0);
     setExpandedPrevLogId(null);
-    setFocusedLogId(null);
   }, [resolvedSessionId]);
 
   const setsByLogId = useMemo(() => {
@@ -190,8 +233,40 @@ export const WorkoutSessionPage: React.FC = () => {
   }
 
   const completedCount = logs.filter((l) => l.completed).length;
-  const timerTargetLog =
-    logs.find((l) => l.id === focusedLogId) ?? activeMobileLog ?? logs[0];
+
+  const enqueueWorkingWeightSave = (logId: string, next: number | null) => {
+    pendingWeightRef.current.set(logId, next);
+    setOptimisticWeights((prev) => ({ ...prev, [logId]: next }));
+
+    const prevTask = weightQueueRef.current.get(logId) ?? Promise.resolve();
+    const task = prevTask
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          await updateExerciseLog(logId, { workingWeightKg: next });
+          if (pendingWeightRef.current.get(logId) === next) {
+            pendingWeightRef.current.delete(logId);
+            setOptimisticWeights((prev) => {
+              const copy = { ...prev };
+              delete copy[logId];
+              return copy;
+            });
+          }
+        } catch (err) {
+          if (pendingWeightRef.current.get(logId) === next) {
+            pendingWeightRef.current.delete(logId);
+            const confirmed =
+              cloudStore.getSnapshot().exerciseLogs.find((l) => l.id === logId)?.workingWeightKg ?? null;
+            setOptimisticWeights((prev) => ({ ...prev, [logId]: confirmed }));
+          }
+          showToast({
+            tone: 'error',
+            message: err instanceof Error ? err.message : 'Could not save weight. Restored previous value.',
+          });
+        }
+      });
+    weightQueueRef.current.set(logId, task);
+  };
 
   const handleWeightChange = async (
     log: ExerciseLog,
@@ -201,14 +276,66 @@ export const WorkoutSessionPage: React.FC = () => {
     const trimmed = raw.trim();
     const val = trimmed === '' ? null : Number(trimmed);
     if (val !== null && (Number.isNaN(val) || val < 0 || val > 1000)) return;
+    if (field === 'workingWeightKg') {
+      const currentEffective = pendingWeightRef.current.has(log.id)
+        ? pendingWeightRef.current.get(log.id)
+        : log.workingWeightKg;
+      if (val === currentEffective) return;
+      enqueueWorkingWeightSave(log.id, val);
+      return;
+    }
+
     if (val === log[field]) return;
-    await updateExerciseLog(log.id, { [field]: val });
+    try {
+      await updateExerciseLog(log.id, { [field]: val });
+    } catch (err) {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not save warm-up weight.',
+      });
+    }
   };
 
-  const handleStepWeight = async (log: ExerciseLog, delta: number) => {
-    const current = log.workingWeightKg ?? 0;
+  const handleStepWeight = (log: ExerciseLog, delta: number) => {
+    const hasPending = pendingWeightRef.current.has(log.id);
+    const current = hasPending
+      ? (pendingWeightRef.current.get(log.id) ?? 0)
+      : (optimisticWeights[log.id] ?? log.workingWeightKg ?? 0);
     const next = Math.max(0, Math.round((current + delta) * 100) / 100);
-    await updateExerciseLog(log.id, { workingWeightKg: next });
+    enqueueWorkingWeightSave(log.id, next);
+  };
+
+  const commitSessionDate = async (nextDate: string) => {
+    setDateSaving(true);
+    try {
+      await updateSessionDate(session.id, nextDate);
+      setDateEditing(false);
+      setPendingDateConfirm(null);
+      showToast({ message: `Workout date updated to ${nextDate}.` });
+    } catch (err) {
+      showToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not update workout date.',
+      });
+    } finally {
+      setDateSaving(false);
+    }
+  };
+
+  const handleRequestDateChange = (nextDate: string) => {
+    if (!isValidISODateString(nextDate)) {
+      showToast({ tone: 'error', message: 'Please enter a valid date (YYYY-MM-DD).' });
+      return;
+    }
+    if (nextDate === session.sessionDate) {
+      setDateEditing(false);
+      return;
+    }
+    if (session.status === 'completed') {
+      setPendingDateConfirm(nextDate);
+      return;
+    }
+    void commitSessionDate(nextDate);
   };
 
   const handleSetChange = async (setRecordId: string, rawValue: string) => {
@@ -332,29 +459,60 @@ export const WorkoutSessionPage: React.FC = () => {
       {/* Session Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => navigate('/programme')}
               className="inline-flex items-center gap-1 text-xs text-[#9CA3AF] hover:text-[#F4F5F7] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Programme
+              My Workouts
             </button>
             <span className="text-xs text-[#262A32]">/</span>
-            <span className="text-xs font-medium text-[#C4F82A] tabular-nums">
-              {session.sessionDate}
-            </span>
+            {dateEditing ? (
+              <div className="inline-flex items-center gap-1.5">
+                <input
+                  type="date"
+                  aria-label="Workout date"
+                  value={dateDraft}
+                  onChange={(e) => setDateDraft(e.target.value)}
+                  className="rounded-md border border-[#262A32] bg-[#15171B] px-2 py-0.5 text-xs font-medium text-[#C4F82A] tabular-nums focus:border-[#C4F82A] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={dateSaving}
+                  onClick={() => handleRequestDateChange(dateDraft)}
+                  className="rounded-md bg-[#C4F82A] px-2 py-0.5 text-[11px] font-semibold text-[#0D0E10] cursor-pointer disabled:opacity-50"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateEditing(false)}
+                  className="rounded-md border border-[#262A32] px-2 py-0.5 text-[11px] text-[#9CA3AF] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-label="Change workout date"
+                onClick={() => {
+                  setDateDraft(session.sessionDate);
+                  setDateEditing(true);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#C4F82A] tabular-nums hover:underline cursor-pointer"
+              >
+                <Calendar className="h-3 w-3" />
+                <span>{session.sessionDate}</span>
+              </button>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#F4F5F7]">{session.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-[#9CA3AF]">
-              {formatSessionCalendarSubtitle(
-                session.weekNumber,
-                session.sessionDate,
-                session.isPreMatch,
-                session.sessionSubtitle
-              )}
+              {getWeekdayNameFromISO(session.sessionDate)}
             </span>
             {session.isPreMatch && (
               <Badge variant="warning">
@@ -403,14 +561,6 @@ export const WorkoutSessionPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Integrated Rest Timer */}
-      {timerTargetLog && (
-        <RestTimer
-          defaultSeconds={parseRestSeconds(timerTargetLog.restLabel)}
-          exerciseName={timerTargetLog.exerciseName}
-        />
-      )}
-
       {/* DESKTOP: Zero-Horizontal-Scroll Spreadsheet-Inspired Table */}
       <div className="hidden md:block">
         <div
@@ -440,7 +590,6 @@ export const WorkoutSessionPage: React.FC = () => {
                 return (
                   <React.Fragment key={log.id}>
                     <tr
-                      onFocus={() => setFocusedLogId(log.id)}
                       className={`align-top transition-colors ${
                         log.completed ? 'bg-[#C4F82A]/[0.03]' : 'hover:bg-[#1C1F25]/50'
                       }`}
@@ -454,7 +603,7 @@ export const WorkoutSessionPage: React.FC = () => {
                             {log.exerciseName}
                           </p>
                           <p className="text-[11px] text-[#9CA3AF] tabular-nums">
-                            Target: <strong className="text-[#F4F5F7]">{log.targetSetsDisplay} × {log.targetRepsDisplay}</strong> · {log.restLabel}
+                            Target: <strong className="text-[#F4F5F7]">{log.targetSetsDisplay} × {log.targetRepsDisplay}</strong>
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <button
@@ -495,26 +644,24 @@ export const WorkoutSessionPage: React.FC = () => {
                         <div className="space-y-1.5">
                           <label className="block">
                             <span className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">Working</span>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              aria-label={`${log.exerciseName} working weight kg`}
-                              defaultValue={log.workingWeightKg ?? ''}
-                              onBlur={(e) => void handleWeightChange(log, 'workingWeightKg', e.target.value)}
+                            <ControlledWeightInput
+                              ariaLabel={`${log.exerciseName} working weight kg`}
+                              value={
+                                log.id in optimisticWeights
+                                  ? optimisticWeights[log.id]
+                                  : log.workingWeightKg
+                              }
+                              onCommit={(raw) => void handleWeightChange(log, 'workingWeightKg', raw)}
                               placeholder="—"
                               className="mt-0.5 w-full rounded-md border border-[#262A32] bg-[#0D0E10] px-2 py-1.5 text-center font-mono text-xs font-semibold text-[#C4F82A] tabular-nums focus:border-[#C4F82A] focus:outline-none"
                             />
                           </label>
                           <label className="block">
                             <span className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">Warm-Up</span>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              aria-label={`${log.exerciseName} warm-up weight kg`}
-                              defaultValue={log.warmupWeightKg ?? ''}
-                              onBlur={(e) => void handleWeightChange(log, 'warmupWeightKg', e.target.value)}
+                            <ControlledWeightInput
+                              ariaLabel={`${log.exerciseName} warm-up weight kg`}
+                              value={log.warmupWeightKg}
+                              onCommit={(raw) => void handleWeightChange(log, 'warmupWeightKg', raw)}
                               placeholder="—"
                               className="mt-0.5 w-full rounded-md border border-[#262A32] bg-[#0D0E10] px-2 py-1 text-center font-mono text-[11px] text-[#F4F5F7] tabular-nums focus:border-[#C4F82A] focus:outline-none"
                             />
@@ -770,7 +917,7 @@ export const WorkoutSessionPage: React.FC = () => {
                 key={l.id}
                 type="button"
                 onClick={() => setMobileIdx(idx)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border shrink-0 transition-colors ${
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border shrink-0 transition-colors cursor-pointer ${
                   idx === mobileIdx
                     ? 'bg-[#C4F82A] text-[#0D0E10] border-[#C4F82A]'
                     : l.completed
@@ -778,8 +925,9 @@ export const WorkoutSessionPage: React.FC = () => {
                     : 'bg-[#15171B] text-[#9CA3AF] border-[#262A32]'
                 }`}
               >
-                <span>#{l.orderIndex}</span>
-                {l.completed && <Check className="h-3.5 w-3.5" />}
+                <span className="tabular-nums">#{l.orderIndex}</span>
+                <span className="max-w-[120px] truncate">{l.exerciseName}</span>
+                {l.completed && <Check className="h-3.5 w-3.5 shrink-0" />}
               </button>
             ))}
           </div>
@@ -790,7 +938,6 @@ export const WorkoutSessionPage: React.FC = () => {
                 <Badge variant="accent">
                   Exercise {activeMobileLog.orderIndex} of {logs.length}
                 </Badge>
-                <span className="text-xs text-[#9CA3AF]">Rest: {activeMobileLog.restLabel}</span>
               </div>
               <h2 className="text-lg font-bold text-[#F4F5F7]">{activeMobileLog.exerciseName}</h2>
               <p className="text-xs text-[#9CA3AF]">
@@ -857,29 +1004,27 @@ export const WorkoutSessionPage: React.FC = () => {
                   <button
                     type="button"
                     aria-label="Decrease working weight by 2.5 kg"
-                    onClick={() => void handleStepWeight(activeMobileLog, -2.5)}
-                    className="h-11 w-11 rounded-lg border border-[#262A32] bg-[#15171B] flex items-center justify-center text-[#F4F5F7]"
+                    onClick={() => handleStepWeight(activeMobileLog, -2.5)}
+                    className="h-11 w-11 rounded-lg border border-[#262A32] bg-[#15171B] flex items-center justify-center text-[#F4F5F7] cursor-pointer active:scale-95"
                   >
                     <Minus className="h-4 w-4" />
                   </button>
-                  <input
-                    key={`mob-wt-${activeMobileLog.id}`}
-                    type="number"
-                    step="0.5"
-                    inputMode="decimal"
-                    aria-label="Working weight kg"
-                    defaultValue={activeMobileLog.workingWeightKg ?? ''}
-                    onBlur={(e) =>
-                      void handleWeightChange(activeMobileLog, 'workingWeightKg', e.target.value)
+                  <ControlledWeightInput
+                    ariaLabel="Working weight kg"
+                    value={
+                      activeMobileLog.id in optimisticWeights
+                        ? optimisticWeights[activeMobileLog.id]
+                        : activeMobileLog.workingWeightKg
                     }
+                    onCommit={(raw) => void handleWeightChange(activeMobileLog, 'workingWeightKg', raw)}
                     placeholder="0"
-                    className="flex-1 min-w-0 h-11 rounded-lg border border-[#262A32] bg-[#15171B] text-center font-mono text-lg font-bold text-[#C4F82A] tabular-nums"
+                    className="flex-1 min-w-0 h-11 rounded-lg border border-[#262A32] bg-[#15171B] text-center font-mono text-lg font-bold text-[#C4F82A] tabular-nums focus:border-[#C4F82A] focus:outline-none"
                   />
                   <button
                     type="button"
                     aria-label="Increase working weight by 2.5 kg"
-                    onClick={() => void handleStepWeight(activeMobileLog, 2.5)}
-                    className="h-11 w-11 rounded-lg border border-[#262A32] bg-[#15171B] flex items-center justify-center text-[#F4F5F7]"
+                    onClick={() => handleStepWeight(activeMobileLog, 2.5)}
+                    className="h-11 w-11 rounded-lg border border-[#262A32] bg-[#15171B] flex items-center justify-center text-[#F4F5F7] cursor-pointer active:scale-95"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -1101,6 +1246,22 @@ export const WorkoutSessionPage: React.FC = () => {
         onCancel={() => setReopenOpen(false)}
         onConfirm={handleReopenConfirm}
       />
+
+      {/* Completed Session Date Change Confirmation */}
+      {pendingDateConfirm && (
+        <ConfirmDialog
+          open={Boolean(pendingDateConfirm)}
+          variant="primary"
+          title="Change Completed Workout Date?"
+          targetName={`${session.title} (${session.sessionDate} → ${pendingDateConfirm})`}
+          description="This workout is already marked completed. Changing its date will move this session in your workout history without duplicating or deleting any sets."
+          consequence="All recorded weights, repetitions, and notes will remain intact."
+          confirmLabel="Update Date"
+          loading={dateSaving}
+          onCancel={() => setPendingDateConfirm(null)}
+          onConfirm={() => commitSessionDate(pendingDateConfirm)}
+        />
+      )}
 
       {/* Add Exercise Modal */}
       {addExOpen && (

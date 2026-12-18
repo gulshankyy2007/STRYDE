@@ -26,11 +26,11 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', fullLabel: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/programme', label: 'Plan', fullLabel: 'Programme', icon: CalendarDays, end: false },
-  { to: '/session', label: 'Workout', fullLabel: 'Workout', icon: Dumbbell, end: false },
-  { to: '/library', label: 'Library', fullLabel: 'Library', icon: Library, end: false },
-  { to: '/history', label: 'Stats', fullLabel: 'Analytics', icon: LineChart, end: false },
+  { to: '/', label: 'Home', fullLabel: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/programme', label: 'Workouts', fullLabel: 'My Workouts', icon: CalendarDays, end: false },
+  { to: '/session', label: 'Workout', fullLabel: 'Active Workout', icon: Dumbbell, end: false },
+  { to: '/library', label: 'Library', fullLabel: 'Exercises', icon: Library, end: false },
+  { to: '/history', label: 'History', fullLabel: 'Workout History', icon: LineChart, end: false },
 ];
 
 export const AppShell: React.FC = () => {

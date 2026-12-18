@@ -7,8 +7,11 @@ import {
 import { cloudStore } from './cloudStore';
 import {
   addDaysISO,
+  formatSessionCalendarSubtitle,
+  getTodayLocalDateISO,
   getWeekdayNameFromISO,
   getWeekdayNumberFromISO,
+  parseISODate,
 } from '../utils/calendarDate';
 import {
   assertValidSessionTransition,
@@ -42,7 +45,10 @@ export function resolveActiveIdentity(): { userId: string; planId: string } {
   return { userId, planId };
 }
 
-export async function startSessionFromSchedule(scheduledWorkoutId: string): Promise<WorkoutSession> {
+export async function startSessionFromSchedule(
+  scheduledWorkoutId: string,
+  options?: { sessionDate?: string }
+): Promise<WorkoutSession> {
   const snap = cloudStore.getSnapshot();
   const scheduled = snap.scheduledWorkouts.find((s) => s.id === scheduledWorkoutId);
   if (!scheduled) throw new Error(`Scheduled workout ${scheduledWorkoutId} not found`);
@@ -122,6 +128,12 @@ export async function startSessionFromSchedule(scheduledWorkoutId: string): Prom
   }
 
   const now = new Date().toISOString();
+  const initialSessionDate = options?.sessionDate
+    ? (() => {
+        parseISODate(options.sessionDate);
+        return options.sessionDate;
+      })()
+    : getTodayLocalDateISO();
   const sessionId = makeId('sess');
   const { userId: activeUserId } = resolveActiveIdentity();
 
@@ -133,10 +145,10 @@ export async function startSessionFromSchedule(scheduledWorkoutId: string): Prom
     templateCode,
     category: scheduled.category ?? '',
     title: scheduled.title,
-    sessionSubtitle: `Week ${scheduled.weekNumber} — ${getWeekdayNameFromISO(scheduled.scheduledDate)}${scheduled.isPreMatch ? ' (Pre-Match Protocol)' : ''}`,
+    sessionSubtitle: `Week ${scheduled.weekNumber} — ${getWeekdayNameFromISO(initialSessionDate)}${scheduled.isPreMatch ? ' (Pre-Match Protocol)' : ''}`,
     weekNumber: scheduled.weekNumber,
-    dayOfWeek: getWeekdayNumberFromISO(scheduled.scheduledDate),
-    sessionDate: scheduled.scheduledDate,
+    dayOfWeek: getWeekdayNumberFromISO(initialSessionDate),
+    sessionDate: initialSessionDate,
     status: 'in_progress',
     isPreMatch: scheduled.isPreMatch,
     prescribedSnapshot,
@@ -900,6 +912,51 @@ export async function generateWeekSchedule(
   );
 
   return created;
+}
+
+export async function updateSessionDate(
+  sessionId: string,
+  newDateISO: string
+): Promise<WorkoutSession> {
+  parseISODate(newDateISO);
+  const snap = cloudStore.getSnapshot();
+  const existing = snap.workoutSessions.find((s) => s.id === sessionId);
+  if (!existing) {
+    throw new Error(`WorkoutSession ${sessionId} not found`);
+  }
+  if (existing.sessionDate === newDateISO) {
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const updated: WorkoutSession = {
+    ...existing,
+    sessionDate: newDateISO,
+    dayOfWeek: getWeekdayNumberFromISO(newDateISO),
+    sessionSubtitle: formatSessionCalendarSubtitle(
+      existing.weekNumber,
+      newDateISO,
+      existing.isPreMatch,
+      existing.sessionSubtitle
+    ),
+    updatedAt: now,
+    version: (existing.version ?? 1) + 1,
+  };
+
+  await cloudStore.mutate(
+    {
+      entityType: 'session',
+      entityId: updated.id,
+      operation: 'UPSERT_SESSION',
+      expectedVersion: existing.version,
+      payload: updated as unknown as Record<string, unknown>,
+    },
+    (cur) => ({
+      workoutSessions: cur.workoutSessions.map((s) => (s.id === updated.id ? updated : s)),
+    })
+  );
+
+  return updated;
 }
 
 export function evaluateDoubleProgression(log: ExerciseLog, sets: SetRecord[]): {

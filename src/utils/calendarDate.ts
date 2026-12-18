@@ -15,6 +15,19 @@ export function formatLocalDateISO(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getTodayLocalDateISO(now: Date = new Date()): string {
+  return formatLocalDateISO(now);
+}
+
+export function isValidISODateString(dateISO: string): boolean {
+  try {
+    parseISODate(dateISO);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function parseISODate(dateISO: string): { year: number; month: number; day: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO.trim());
   if (!match) {

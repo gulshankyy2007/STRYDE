@@ -33,7 +33,7 @@ describe('STRYDE UI rendering, workbook compliance & analytics regression checks
     await waitFor(() => {
       expect(screen.getByText(/Ready to train, Demo Athlete/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Microcycle 3 Completion/i)).toBeInTheDocument();
+    expect(screen.getByText(/Current Schedule/i)).toBeInTheDocument();
   });
 
   it('renders WorkoutSessionPage table without Equipment & Setup Cues column', async () => {
@@ -75,7 +75,7 @@ describe('STRYDE UI rendering, workbook compliance & analytics regression checks
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Programme Builder/i)).toBeInTheDocument();
+      expect(screen.getByText(/Workout Schedule/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/Saved Programme Templates/i)).toBeInTheDocument();
 
@@ -86,7 +86,7 @@ describe('STRYDE UI rendering, workbook compliance & analytics regression checks
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Analytics & History/i)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Workout History/i })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /^History$/i }));

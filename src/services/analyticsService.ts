@@ -413,13 +413,15 @@ export function computeCalendarWeekActivity(
     if (sw.isRecoveryDay) continue;
     const entry = ensureWeek(sw.scheduledDate);
     entry.scheduledWorkouts += 1;
-    if (sw.status === 'completed') entry.completedWorkouts += 1;
   }
 
   const sessionWeekKey = new Map<string, string>();
   for (const sess of sessions) {
     const entry = ensureWeek(sess.sessionDate);
     sessionWeekKey.set(sess.id, `${entry.startDate}..${entry.endDate}`);
+    if (sess.status === 'completed') {
+      entry.completedWorkouts += 1;
+    }
   }
 
   for (const sr of sets) {

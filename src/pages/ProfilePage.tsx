@@ -124,21 +124,6 @@ export const ProfilePage: React.FC = () => {
               className="h-4 w-4 accent-[#C4F82A]"
             />
           </label>
-
-          <label className="py-3 flex items-center justify-between gap-4 cursor-pointer">
-            <div>
-              <p className="font-medium text-[#F4F5F7]">Prescribed Rest Timer Defaults</p>
-              <p className="text-xs text-[#9CA3AF]">
-                Automatically set the rest timer from each exercise&apos;s prescribed rest interval.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={prefs.pref_autoRestTimer !== 'false'}
-              onChange={() => togglePref('pref_autoRestTimer', prefs.pref_autoRestTimer)}
-              className="h-4 w-4 accent-[#C4F82A]"
-            />
-          </label>
         </div>
       </Card>
 
