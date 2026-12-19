@@ -181,6 +181,7 @@ export const handler: Handler = async (event) => {
         workingWeightKg: r.working_weight_kg !== null ? Number(r.working_weight_kg) : null,
         notes: r.notes ?? '',
         nextSessionTarget: r.next_session_target ?? '',
+        nextSessionProgression: r.next_session_progression ?? null,
         completed: r.completed,
         updatedAt: new Date(r.updated_at).toISOString(),
         version: r.version,

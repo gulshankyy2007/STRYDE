@@ -224,6 +224,23 @@ export interface WorkoutSession {
   syncStatus: 'synced' | 'pending' | 'conflict';
 }
 
+export type ProgressionAction =
+  | 'keep_same_weight'
+  | 'increase_weight'
+  | 'decrease_weight'
+  | 'set_specific_weight'
+  | 'increase_reps';
+
+export interface NextSessionProgression {
+  action: ProgressionAction;
+  /** Adjustment amount (kg) for increase_weight/decrease_weight, or target weight (kg) for set_specific_weight. */
+  value?: number | null;
+  /** Additional repetitions per set for increase_reps. */
+  repsDelta?: number | null;
+  /** Optional coaching/athlete note for the next session. */
+  note?: string;
+}
+
 export interface ExerciseLog {
   id: string;
   sessionId: string;
@@ -242,6 +259,7 @@ export interface ExerciseLog {
   workingWeightKg: number | null;
   notes: string;
   nextSessionTarget: string;
+  nextSessionProgression?: NextSessionProgression | null;
   completed: boolean;
   updatedAt: string;
   version: number;
@@ -338,11 +356,25 @@ export const setRecordInputSchema = z.object({
   isCompleted: z.boolean(),
 });
 
+export const nextSessionProgressionSchema = z.object({
+  action: z.enum([
+    'keep_same_weight',
+    'increase_weight',
+    'decrease_weight',
+    'set_specific_weight',
+    'increase_reps',
+  ]),
+  value: z.number().min(0).max(1000).nullable().optional(),
+  repsDelta: z.number().int().min(1).max(20).nullable().optional(),
+  note: z.string().max(250).optional(),
+});
+
 export const exerciseLogUpdateSchema = z.object({
   warmupWeightKg: z.number().min(0).max(1000).nullable(),
   workingWeightKg: z.number().min(0).max(1000).nullable(),
   notes: z.string().max(500),
   nextSessionTarget: z.string().max(200),
+  nextSessionProgression: nextSessionProgressionSchema.nullable().optional(),
   completed: z.boolean(),
 });
 

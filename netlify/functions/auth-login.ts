@@ -9,7 +9,7 @@ import {
   verifyPassword,
 } from './_lib/auth';
 import { recordAuditEvent } from './_lib/audit';
-import { getPool } from './_lib/db';
+import { classifyDatabaseError, getPool } from './_lib/db';
 import {
   checkRateLimit,
   clearRateLimit,
@@ -166,8 +166,10 @@ export const handler: Handler = async (event) => {
       { 'Set-Cookie': buildSessionCookie(token, secure) }
     );
   } catch (err) {
-    return jsonResponse(500, {
-      error: err instanceof Error ? err.message : 'Authentication failed',
+    const classified = classifyDatabaseError(err);
+    console.error(`[auth-login] ${classified.category}`);
+    return jsonResponse(classified.statusCode, {
+      error: classified.publicMessage,
     });
   }
 };

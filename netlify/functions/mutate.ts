@@ -234,13 +234,27 @@ export const handler: Handler = async (event) => {
           );
         }
       } else if (operation === 'UPSERT_EXERCISE_LOG') {
+        const rawProg = payload.nextSessionProgression;
+        const safeProgression =
+          rawProg &&
+          typeof rawProg === 'object' &&
+          !Array.isArray(rawProg) &&
+          [
+            'keep_same_weight',
+            'increase_weight',
+            'decrease_weight',
+            'set_specific_weight',
+            'increase_reps',
+          ].includes(String((rawProg as Record<string, unknown>).action))
+            ? JSON.stringify(rawProg)
+            : null;
         await client.query(
           `INSERT INTO exercise_logs (
              id, session_id, user_id, exercise_id, order_index, exercise_name,
              category, measurement_type, description, target_sets, target_sets_display,
              target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
-             completed, notes, next_session_target, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+             completed, notes, next_session_target, next_session_progression, updated_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20)
            ON CONFLICT (id) DO UPDATE SET
              order_index = EXCLUDED.order_index,
              exercise_name = EXCLUDED.exercise_name,
@@ -256,6 +270,7 @@ export const handler: Handler = async (event) => {
              completed = EXCLUDED.completed,
              notes = EXCLUDED.notes,
              next_session_target = EXCLUDED.next_session_target,
+             next_session_progression = EXCLUDED.next_session_progression,
              updated_at = EXCLUDED.updated_at
            WHERE exercise_logs.user_id = $3`,
           [
@@ -277,6 +292,7 @@ export const handler: Handler = async (event) => {
             Boolean(payload.completed),
             payload.notes ?? '',
             payload.nextSessionTarget ?? '',
+            safeProgression,
             now,
           ]
         );

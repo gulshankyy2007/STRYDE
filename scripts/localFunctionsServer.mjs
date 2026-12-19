@@ -10,9 +10,33 @@ if (fs.existsSync('.env')) {
     const eq = trimmed.indexOf('=');
     if (eq > 0) {
       const k = trimmed.slice(0, eq).trim();
-      const v = trimmed.slice(eq + 1).trim();
+      let v = trimmed.slice(eq + 1).trim();
+      if (
+        (v.startsWith('"') && v.endsWith('"')) ||
+        (v.startsWith("'") && v.endsWith("'"))
+      ) {
+        v = v.slice(1, -1);
+      }
       if (!process.env[k]) process.env[k] = v;
     }
+  }
+}
+
+// Safe startup validation without logging any secret values
+if (!process.env.DATABASE_URL?.trim()) {
+  console.warn('[startup] DATABASE_URL is not set. Database-backed endpoints will be unavailable.');
+} else {
+  try {
+    const parsedDbUrl = new URL(process.env.DATABASE_URL.trim());
+    if (parsedDbUrl.protocol !== 'postgres:' && parsedDbUrl.protocol !== 'postgresql:') {
+      console.warn('[startup] DATABASE_URL must use postgres:// or postgresql:// protocol.');
+    } else if (!parsedDbUrl.password) {
+      console.warn(
+        '[startup] DATABASE_URL has no password component. SCRAM/password-authenticated PostgreSQL servers will reject connections.'
+      );
+    }
+  } catch {
+    console.warn('[startup] DATABASE_URL is not a valid URL.');
   }
 }
 

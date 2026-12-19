@@ -43,16 +43,118 @@ export function buildSslConfig(
   return { rejectUnauthorized: true };
 }
 
+export interface DatabaseConfigStatus {
+  ok: boolean;
+  reason?: string;
+  hasPassword?: boolean;
+  isLocalHost?: boolean;
+}
+
+/**
+ * Validates DATABASE_URL structure without ever exposing secrets, passwords, or URLs.
+ */
+export function validateDatabaseConfig(connectionString?: string): DatabaseConfigStatus {
+  const raw = connectionString?.trim() ?? '';
+  if (!raw) {
+    return { ok: false, reason: 'DATABASE_URL environment variable is not configured.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, reason: 'DATABASE_URL is not a valid PostgreSQL connection URL.' };
+  }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    return {
+      ok: false,
+      reason: 'DATABASE_URL must use the postgres:// or postgresql:// protocol.',
+    };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  return {
+    ok: true,
+    hasPassword: parsed.password.length > 0,
+    isLocalHost: LOCAL_HOSTS.has(hostname),
+  };
+}
+
+/**
+ * Classifies PostgreSQL / configuration / SASL errors into a safe public message
+ * so internal database details are never leaked to end users.
+ */
+export function classifyDatabaseError(err: unknown): {
+  isDatabaseFailure: boolean;
+  statusCode: number;
+  publicMessage: string;
+  category: string;
+} {
+  const message = err instanceof Error ? err.message : '';
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+
+  if (
+    message.includes('DATABASE_URL') ||
+    message.includes('Refusing to disable PostgreSQL TLS')
+  ) {
+    return {
+      isDatabaseFailure: true,
+      statusCode: 503,
+      publicMessage: 'Authentication service is temporarily unavailable. Please try again later.',
+      category: 'db_config_error',
+    };
+  }
+
+  if (
+    message.includes('SCRAM-SERVER-FIRST-MESSAGE') ||
+    message.includes('client password must be a string') ||
+    code === '28P01' ||
+    code === '28000'
+  ) {
+    return {
+      isDatabaseFailure: true,
+      statusCode: 503,
+      publicMessage: 'Authentication service is temporarily unavailable. Please try again later.',
+      category: 'db_auth_error',
+    };
+  }
+
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNRESET' ||
+    code === '57P03' ||
+    code === '08006' ||
+    code === '08001'
+  ) {
+    return {
+      isDatabaseFailure: true,
+      statusCode: 503,
+      publicMessage: 'Authentication service is temporarily unavailable. Please try again later.',
+      category: 'db_connection_error',
+    };
+  }
+
+  return {
+    isDatabaseFailure: false,
+    statusCode: 500,
+    publicMessage: 'Authentication failed. Please try again later.',
+    category: 'internal_error',
+  };
+}
+
 let pool: Pool | null = null;
 
 export function getPool(): Pool {
-  if (!process.env.DATABASE_URL) {
-    throw new Error('DATABASE_URL environment variable is not configured');
+  const status = validateDatabaseConfig(process.env.DATABASE_URL);
+  if (!status.ok) {
+    throw new Error(status.reason || 'DATABASE_URL environment variable is not configured.');
   }
+  const connectionString = process.env.DATABASE_URL!.trim();
   if (!pool) {
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: buildSslConfig(process.env.DATABASE_URL, process.env),
+      connectionString,
+      ssl: buildSslConfig(connectionString, process.env),
       max: 5,
       idleTimeoutMillis: 10000,
     });

@@ -21,6 +21,7 @@ import type {
   ExerciseCategory,
   ExerciseLog,
   MeasurementType,
+  NextSessionProgression,
   PrescribedExerciseSnapshot,
   ScheduledWorkout,
   SessionNote,
@@ -248,6 +249,7 @@ export async function updateExerciseLog(
       | 'completed'
       | 'notes'
       | 'nextSessionTarget'
+      | 'nextSessionProgression'
       | 'exerciseName'
       | 'targetSets'
       | 'targetRepsDisplay'
@@ -258,9 +260,15 @@ export async function updateExerciseLog(
   const existing = cloudStore.getSnapshot().exerciseLogs.find((l) => l.id === logId);
   if (!existing) throw new Error(`ExerciseLog ${logId} not found`);
 
+  const nextSummary =
+    patch.nextSessionProgression !== undefined && patch.nextSessionTarget === undefined
+      ? formatProgressionSummary(patch.nextSessionProgression)
+      : patch.nextSessionTarget;
+
   const updated: ExerciseLog = {
     ...existing,
     ...patch,
+    ...(nextSummary !== undefined ? { nextSessionTarget: nextSummary } : {}),
     targetSetsDisplay:
       patch.targetSets !== undefined ? String(patch.targetSets) : existing.targetSetsDisplay,
     updatedAt: new Date().toISOString(),
@@ -592,6 +600,7 @@ export interface PreviousExerciseComparison {
   }>;
   notes: string;
   nextSessionTarget: string;
+  nextSessionProgression?: NextSessionProgression | null;
 }
 
 export async function getPreviousExerciseComparison(
@@ -695,7 +704,193 @@ export async function getPreviousExerciseComparison(
     })),
     notes: latest.log.notes,
     nextSessionTarget: latest.log.nextSessionTarget,
+    nextSessionProgression: latest.log.nextSessionProgression ?? null,
   };
+}
+
+function formatWeightKg(kg: number): string {
+  return `${Number(Math.round(kg * 100) / 100)} kg`;
+}
+
+/**
+ * Generates a readable text summary for a structured progression target
+ * so legacy displays, exports, and audit previews remain clear.
+ */
+export function formatProgressionSummary(
+  progression: NextSessionProgression | null | undefined
+): string {
+  if (!progression) return '';
+  const note = progression.note?.trim() ?? '';
+  let base = '';
+  switch (progression.action) {
+    case 'keep_same_weight':
+      base = 'Same weight';
+      break;
+    case 'increase_weight':
+      base =
+        typeof progression.value === 'number' && Number.isFinite(progression.value) && progression.value > 0
+          ? `Increase by ${formatWeightKg(progression.value)}`
+          : 'Increase weight';
+      break;
+    case 'decrease_weight':
+      base =
+        typeof progression.value === 'number' && Number.isFinite(progression.value) && progression.value > 0
+          ? `Decrease by ${formatWeightKg(progression.value)}`
+          : 'Decrease weight';
+      break;
+    case 'set_specific_weight':
+      base =
+        typeof progression.value === 'number' && Number.isFinite(progression.value) && progression.value >= 0
+          ? `Set to ${formatWeightKg(progression.value)}`
+          : 'Set specific weight';
+      break;
+    case 'increase_reps': {
+      const reps =
+        typeof progression.repsDelta === 'number' && Number.isInteger(progression.repsDelta) && progression.repsDelta >= 1
+          ? progression.repsDelta
+          : 1;
+      base = `Add ${reps} rep${reps === 1 ? '' : 's'} per set`;
+      break;
+    }
+  }
+  return note ? `${base} — ${note}` : base;
+}
+
+/**
+ * Calculates the resolved next-session target display string strictly from
+ * structured progression data and the session's actual working weight.
+ */
+export function calculateNextWeightTarget(
+  workingWeightKg: number | null | undefined,
+  progression: NextSessionProgression | null | undefined
+): string | null {
+  if (!progression) return null;
+  const note = progression.note?.trim() ?? '';
+  const withNote = (text: string) => (note ? `${text} (${note})` : text);
+  const hasWeight = typeof workingWeightKg === 'number' && Number.isFinite(workingWeightKg);
+
+  switch (progression.action) {
+    case 'keep_same_weight':
+      return withNote(hasWeight ? formatWeightKg(workingWeightKg!) : 'Keep same weight');
+
+    case 'increase_weight': {
+      const delta = progression.value;
+      if (typeof delta !== 'number' || !Number.isFinite(delta) || delta <= 0) {
+        return null;
+      }
+      if (!hasWeight) return withNote(`Increase by ${formatWeightKg(delta)}`);
+      return withNote(formatWeightKg(workingWeightKg! + delta));
+    }
+
+    case 'decrease_weight': {
+      const delta = progression.value;
+      if (typeof delta !== 'number' || !Number.isFinite(delta) || delta <= 0) {
+        return null;
+      }
+      if (!hasWeight) return withNote(`Decrease by ${formatWeightKg(delta)}`);
+      return withNote(formatWeightKg(Math.max(0, workingWeightKg! - delta)));
+    }
+
+    case 'set_specific_weight': {
+      const target = progression.value;
+      if (typeof target !== 'number' || !Number.isFinite(target) || target < 0) {
+        return null;
+      }
+      return withNote(formatWeightKg(target));
+    }
+
+    case 'increase_reps': {
+      const reps =
+        typeof progression.repsDelta === 'number' && Number.isInteger(progression.repsDelta) && progression.repsDelta >= 1
+          ? progression.repsDelta
+          : 1;
+      const repText = `+${reps} rep${reps === 1 ? '' : 's'}/set`;
+      if (hasWeight) {
+        return withNote(`${formatWeightKg(workingWeightKg!)} (${repText})`);
+      }
+      return withNote(repText);
+    }
+  }
+}
+
+/**
+ * Resolves the "Next Session Target" recorded on the previous completed session
+ * for an exercise into a concise display value for "Today's Weight Target".
+ * Prefers structured nextSessionProgression when present and falls back cleanly
+ * to legacy free-text nextSessionTarget records.
+ */
+export function resolveTodayWeightTarget(
+  prev:
+    | (Pick<PreviousExerciseComparison, 'nextSessionTarget' | 'workingWeightKg'> & {
+        nextSessionProgression?: NextSessionProgression | null;
+        sessionStatus?: WorkoutStatus;
+      })
+    | null
+    | undefined
+): string | null {
+  if (!prev) return null;
+  if (prev.sessionStatus && prev.sessionStatus !== 'completed') return null;
+
+  // Structured progression path (authoritative for new logs)
+  if (prev.nextSessionProgression) {
+    return calculateNextWeightTarget(prev.workingWeightKg, prev.nextSessionProgression);
+  }
+
+  // Legacy free-text compatibility path
+  const raw = prev.nextSessionTarget?.trim() ?? '';
+  if (!raw) return null;
+
+  const formatKg = (kg: number) => formatWeightKg(kg);
+
+  // 1. "Same weight" / "Keep same weight" / "Hold same weight"
+  const sameWeightMatch = /^(?:keep\s+(?:the\s+)?|hold\s+(?:the\s+)?)?same\s+weight\b(.*)$/i.exec(raw);
+  if (sameWeightMatch) {
+    const trailing = sameWeightMatch[1]?.trim().replace(/^[,—–-]\s*/, '') ?? '';
+    if (prev.workingWeightKg !== null && prev.workingWeightKg !== undefined) {
+      return trailing
+        ? `${formatKg(prev.workingWeightKg)} (${trailing})`
+        : formatKg(prev.workingWeightKg);
+    }
+    return raw;
+  }
+
+  // 2. Relative increase/decrease by X kg (e.g. "Increase by 2.5 kg", "+2 kg")
+  const deltaMatch = /^(increase|decrease|reduce|drop|raise|add|\+|−|-)\s*(?:by\s+)?(\d+(?:\.\d+)?)\s*kg\b(.*)$/i.exec(
+    raw
+  );
+  if (
+    deltaMatch &&
+    /\bby\b|^[+−-]/i.test(raw) &&
+    prev.workingWeightKg !== null &&
+    prev.workingWeightKg !== undefined
+  ) {
+    const op = deltaMatch[1].toLowerCase();
+    const delta = Number(deltaMatch[2]);
+    if (!Number.isNaN(delta)) {
+      const isDecrease = op === 'decrease' || op === 'reduce' || op === 'drop' || op === '-' || op === '−';
+      const targetKg = Math.max(
+        0,
+        Math.round((prev.workingWeightKg + (isDecrease ? -delta : delta)) * 100) / 100
+      );
+      return `${formatKg(targetKg)} (${raw})`;
+    }
+  }
+
+  // 3. Explicit target weight (e.g. "Increase to 6 kg", "Decrease to 4 kg", "6 kg")
+  const explicitMatch =
+    /^(?:(?:increase|decrease|drop|reduce|lower|raise|bump|move(?:\s+up|\s+down)?|go(?:\s+up|\s+down)?|target|try|use|set)\s*(?:to|at|:)?\s*)?(\d+(?:\.\d+)?)\s*kg\b(.*)$/i.exec(
+      raw
+    );
+  if (explicitMatch) {
+    const kg = Number(explicitMatch[1]);
+    if (!Number.isNaN(kg)) {
+      const trailing = explicitMatch[2]?.trim().replace(/^[,—–-]\s*/, '') ?? '';
+      return trailing ? `${formatKg(kg)} (${raw})` : formatKg(kg);
+    }
+  }
+
+  // 4. Other explicit progression instructions — preserve verbatim
+  return raw;
 }
 
 export async function completeSession(sessionId: string): Promise<WorkoutSession> {

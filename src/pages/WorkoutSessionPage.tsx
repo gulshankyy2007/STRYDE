@@ -33,6 +33,7 @@ import {
   removeExerciseFromSession,
   reopenSession,
   reorderSessionExercises,
+  resolveTodayWeightTarget,
   startSessionFromSchedule,
   updateExerciseLog,
   updateSessionDate,
@@ -42,6 +43,7 @@ import {
 import { ActionMenu } from '../components/ui/ActionMenu';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useUndoToast } from '../components/ui/UndoProvider';
+import { ProgressionTargetControl } from '../components/workout/ProgressionTargetControl';
 import { ReopenSessionDialog } from '../components/workout/ReopenSessionDialog';
 import { Badge, Button, Card } from '../components/ui/primitives';
 import type { ExerciseLog, SetRecord } from '../types/workout';
@@ -209,10 +211,24 @@ export const WorkoutSessionPage: React.FC = () => {
   const activeMobileLog = logs?.[Math.min(mobileIdx, Math.max(0, (logs?.length ?? 1) - 1))];
 
   useEffect(() => {
-    if (activeMobileLog && session) {
-      void loadPrevComparison(activeMobileLog);
-    }
-  }, [activeMobileLog?.id, session?.id]);
+    if (!session || !logs || logs.length === 0) return;
+    let cancelled = false;
+    const missing = logs.filter((l) => prevData[l.id] === undefined);
+    if (missing.length === 0) return;
+    void (async () => {
+      const updates: Record<string, PreviousExerciseComparison | null> = {};
+      for (const l of missing) {
+        const comp = await getPreviousExerciseComparison(l.exerciseName, session.sessionDate, session.id);
+        updates[l.id] = comp;
+      }
+      if (!cancelled) {
+        setPrevData((prev) => ({ ...prev, ...updates }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.id, session?.sessionDate, logs.map((l) => l.id).join(',')]);
 
   if (!session || !logs) {
     return (
@@ -605,6 +621,16 @@ export const WorkoutSessionPage: React.FC = () => {
                           <p className="text-[11px] text-[#9CA3AF] tabular-nums">
                             Target: <strong className="text-[#F4F5F7]">{log.targetSetsDisplay} × {log.targetRepsDisplay}</strong>
                           </p>
+                          {(() => {
+                            const todayWeightTarget = resolveTodayWeightTarget(prev);
+                            if (!todayWeightTarget) return null;
+                            return (
+                              <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+                                Today&apos;s Weight Target:{' '}
+                                <strong className="text-[#38BDF8] font-semibold">{todayWeightTarget}</strong>
+                              </p>
+                            );
+                          })()}
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             <button
                               type="button"
@@ -775,17 +801,19 @@ export const WorkoutSessionPage: React.FC = () => {
                             placeholder="Session note…"
                             className="w-full rounded-md border border-[#262A32] bg-[#0D0E10] px-2 py-1.5 text-xs text-[#F4F5F7] focus:border-[#C4F82A] focus:outline-none"
                           />
-                          <input
-                            type="text"
-                            aria-label={`${log.exerciseName} next session target`}
-                            defaultValue={log.nextSessionTarget}
-                            onBlur={(e) => {
-                              if (e.target.value !== log.nextSessionTarget) {
-                                void updateExerciseLog(log.id, { nextSessionTarget: e.target.value });
-                              }
-                            }}
-                            placeholder="Next session target…"
-                            className="w-full rounded-md border border-[#262A32] bg-[#0D0E10] px-2 py-1 text-xs text-[#C4F82A] focus:border-[#C4F82A] focus:outline-none"
+                          <ProgressionTargetControl
+                            compact
+                            exerciseName={log.exerciseName}
+                            currentWorkingWeightKg={
+                              log.id in optimisticWeights
+                                ? (optimisticWeights[log.id] ?? null)
+                                : log.workingWeightKg
+                            }
+                            progression={log.nextSessionProgression}
+                            legacyTarget={log.nextSessionTarget}
+                            onChange={(nextProg) =>
+                              void updateExerciseLog(log.id, { nextSessionProgression: nextProg })
+                            }
                           />
                         </div>
                       </td>
@@ -946,6 +974,16 @@ export const WorkoutSessionPage: React.FC = () => {
                   {activeMobileLog.targetSetsDisplay} × {activeMobileLog.targetRepsDisplay}
                 </span>
               </p>
+              {(() => {
+                const todayWeightTarget = resolveTodayWeightTarget(prevData[activeMobileLog.id]);
+                if (!todayWeightTarget) return null;
+                return (
+                  <p className="text-xs text-[#9CA3AF] tabular-nums">
+                    Today&apos;s Weight Target:{' '}
+                    <span className="text-[#38BDF8] font-semibold">{todayWeightTarget}</span>
+                  </p>
+                );
+              })()}
 
               {/* Collapsible Last Time Context */}
               <div className="pt-1">
@@ -1136,17 +1174,20 @@ export const WorkoutSessionPage: React.FC = () => {
                   className="w-full h-11 rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 text-sm text-[#F4F5F7]"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className="text-xs font-medium text-[#C4F82A]">Next Session Target</label>
-                <input
-                  key={`mob-tgt-${activeMobileLog.id}`}
-                  type="text"
-                  defaultValue={activeMobileLog.nextSessionTarget}
-                  onBlur={(e) =>
-                    void updateExerciseLog(activeMobileLog.id, { nextSessionTarget: e.target.value })
+                <ProgressionTargetControl
+                  exerciseName={activeMobileLog.exerciseName}
+                  currentWorkingWeightKg={
+                    activeMobileLog.id in optimisticWeights
+                      ? (optimisticWeights[activeMobileLog.id] ?? null)
+                      : activeMobileLog.workingWeightKg
                   }
-                  placeholder="e.g. Increase to 20 kg"
-                  className="w-full h-11 rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 text-sm text-[#C4F82A]"
+                  progression={activeMobileLog.nextSessionProgression}
+                  legacyTarget={activeMobileLog.nextSessionTarget}
+                  onChange={(nextProg) =>
+                    void updateExerciseLog(activeMobileLog.id, { nextSessionProgression: nextProg })
+                  }
                 />
               </div>
             </div>
