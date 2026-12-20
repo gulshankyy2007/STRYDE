@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UndoProvider } from '../components/ui/UndoProvider';
 import { WorkoutSessionPage } from '../pages/WorkoutSessionPage';
 import { cloudStore } from '../services/cloudStore';
@@ -146,5 +146,36 @@ describe('Structured Next Session Progression', () => {
     });
 
     await completeSession(wk3.id);
+  });
+
+  it('shows an error toast when saving next session progression fails', async () => {
+    const user = userEvent.setup();
+    const sched = cloudStore.getSnapshot().scheduledWorkouts.find((w) => w.weekNumber === 3 && w.templateCode === 'W1')!;
+    const wk3 = await startSessionFromSchedule(sched.id);
+
+    const mutateSpy = vi
+      .spyOn(cloudStore, 'mutate')
+      .mockRejectedValueOnce(new Error('Schema migration 008 required'));
+
+    render(
+      <UndoProvider>
+        <MemoryRouter initialEntries={[`/workout/${wk3.id}`]}>
+          <Routes>
+            <Route path="/workout/:sessionId" element={<WorkoutSessionPage />} />
+          </Routes>
+        </MemoryRouter>
+      </UndoProvider>
+    );
+
+    const selects = await screen.findAllByLabelText('Dumbbell Bench Press next session progression');
+    await user.selectOptions(selects[0], 'increase_weight');
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Could not save next session target: Schema migration 008 required/i)
+      ).toBeInTheDocument();
+    });
+
+    mutateSpy.mockRestore();
   });
 });

@@ -52,6 +52,14 @@ class ForbiddenMutationError extends Error {
   }
 }
 
+class SchemaCompatibilityError extends Error {
+  code: string;
+  constructor(message: string, code = 'SCHEMA_MIGRATION_REQUIRED') {
+    super(message);
+    this.code = code;
+  }
+}
+
 export const handler: Handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return jsonResponse(405, { error: 'Method not allowed' });
@@ -240,6 +248,20 @@ export const handler: Handler = async (event) => {
           );
         }
       } else if (operation === 'UPSERT_EXERCISE_LOG') {
+        const existingLog = await client.query(
+          'SELECT * FROM exercise_logs WHERE id = $1 AND user_id = $2 FOR UPDATE',
+          [entityId, auth.userId]
+        );
+        if (
+          existingLog.rows.length > 0 &&
+          expectedVersion !== undefined &&
+          existingLog.rows[0].version !== expectedVersion
+        ) {
+          throw new ConflictError(
+            `Exercise log "${existingLog.rows[0].exercise_name}" was updated elsewhere.`,
+            existingLog.rows[0]
+          );
+        }
         const rawProg = payload.nextSessionProgression;
         const safeProgression =
           rawProg &&
@@ -254,54 +276,126 @@ export const handler: Handler = async (event) => {
           ].includes(String((rawProg as Record<string, unknown>).action))
             ? JSON.stringify(rawProg)
             : null;
-        await client.query(
-          `INSERT INTO exercise_logs (
-             id, session_id, user_id, exercise_id, order_index, exercise_name,
-             category, measurement_type, description, target_sets, target_sets_display,
-             target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
-             completed, notes, next_session_target, next_session_progression, updated_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20)
-           ON CONFLICT (id) DO UPDATE SET
-             order_index = EXCLUDED.order_index,
-             exercise_name = EXCLUDED.exercise_name,
-             category = EXCLUDED.category,
-             measurement_type = EXCLUDED.measurement_type,
-             description = EXCLUDED.description,
-             target_sets = EXCLUDED.target_sets,
-             target_sets_display = EXCLUDED.target_sets_display,
-             target_reps_display = EXCLUDED.target_reps_display,
-             rest_label = EXCLUDED.rest_label,
-             warmup_weight_kg = EXCLUDED.warmup_weight_kg,
-             working_weight_kg = EXCLUDED.working_weight_kg,
-             completed = EXCLUDED.completed,
-             notes = EXCLUDED.notes,
-             next_session_target = EXCLUDED.next_session_target,
-             next_session_progression = EXCLUDED.next_session_progression,
-             updated_at = EXCLUDED.updated_at
-           WHERE exercise_logs.user_id = $3`,
-          [
-            entityId,
-            payload.sessionId,
-            auth.userId,
-            payload.exerciseId,
-            payload.orderIndex,
-            payload.exerciseName,
-            payload.category ?? 'Custom',
-            payload.measurementType ?? 'weight_reps',
-            payload.description ?? '',
-            payload.targetSets,
-            payload.targetSetsDisplay,
-            payload.targetRepsDisplay,
-            payload.restLabel,
-            payload.warmupWeightKg ?? null,
-            payload.workingWeightKg ?? null,
-            Boolean(payload.completed),
-            payload.notes ?? '',
-            payload.nextSessionTarget ?? '',
-            safeProgression,
-            now,
-          ]
-        );
+        const nextSessionTarget =
+          typeof payload.nextSessionTarget === 'string' ? payload.nextSessionTarget : '';
+        const hasProgressionCol = (
+          await client.query(
+            `SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema()
+               AND table_name = 'exercise_logs'
+               AND column_name = 'next_session_progression'
+             LIMIT 1`
+          )
+        ).rows.length > 0;
+        if (!hasProgressionCol && safeProgression !== null) {
+          throw new SchemaCompatibilityError(
+            'Structured progression cannot be saved because the database is missing migration 008 (exercise_logs.next_session_progression). Legacy text cannot losslessly preserve structured progression data.'
+          );
+        }
+        const logRes = hasProgressionCol
+          ? await client.query(
+              `INSERT INTO exercise_logs (
+                 id, session_id, user_id, exercise_id, order_index, exercise_name,
+                 category, measurement_type, description, target_sets, target_sets_display,
+                 target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
+                 completed, notes, next_session_target, next_session_progression, version, updated_at
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21)
+               ON CONFLICT (id) DO UPDATE SET
+                 order_index = EXCLUDED.order_index,
+                 exercise_name = EXCLUDED.exercise_name,
+                 category = EXCLUDED.category,
+                 measurement_type = EXCLUDED.measurement_type,
+                 description = EXCLUDED.description,
+                 target_sets = EXCLUDED.target_sets,
+                 target_sets_display = EXCLUDED.target_sets_display,
+                 target_reps_display = EXCLUDED.target_reps_display,
+                 rest_label = EXCLUDED.rest_label,
+                 warmup_weight_kg = EXCLUDED.warmup_weight_kg,
+                 working_weight_kg = EXCLUDED.working_weight_kg,
+                 completed = EXCLUDED.completed,
+                 notes = EXCLUDED.notes,
+                 next_session_target = EXCLUDED.next_session_target,
+                 next_session_progression = EXCLUDED.next_session_progression,
+                 version = exercise_logs.version + 1,
+                 updated_at = EXCLUDED.updated_at
+               WHERE exercise_logs.user_id = $3
+               RETURNING version`,
+              [
+                entityId,
+                payload.sessionId,
+                auth.userId,
+                payload.exerciseId,
+                payload.orderIndex,
+                payload.exerciseName,
+                payload.category ?? 'Custom',
+                payload.measurementType ?? 'weight_reps',
+                payload.description ?? '',
+                payload.targetSets,
+                payload.targetSetsDisplay,
+                payload.targetRepsDisplay,
+                payload.restLabel,
+                payload.warmupWeightKg ?? null,
+                payload.workingWeightKg ?? null,
+                Boolean(payload.completed),
+                payload.notes ?? '',
+                nextSessionTarget,
+                safeProgression,
+                (expectedVersion ?? 0) + 1,
+                now,
+              ]
+            )
+          : await client.query(
+              `INSERT INTO exercise_logs (
+                 id, session_id, user_id, exercise_id, order_index, exercise_name,
+                 category, measurement_type, description, target_sets, target_sets_display,
+                 target_reps_display, rest_label, warmup_weight_kg, working_weight_kg,
+                 completed, notes, next_session_target, version, updated_at
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+               ON CONFLICT (id) DO UPDATE SET
+                 order_index = EXCLUDED.order_index,
+                 exercise_name = EXCLUDED.exercise_name,
+                 category = EXCLUDED.category,
+                 measurement_type = EXCLUDED.measurement_type,
+                 description = EXCLUDED.description,
+                 target_sets = EXCLUDED.target_sets,
+                 target_sets_display = EXCLUDED.target_sets_display,
+                 target_reps_display = EXCLUDED.target_reps_display,
+                 rest_label = EXCLUDED.rest_label,
+                 warmup_weight_kg = EXCLUDED.warmup_weight_kg,
+                 working_weight_kg = EXCLUDED.working_weight_kg,
+                 completed = EXCLUDED.completed,
+                 notes = EXCLUDED.notes,
+                 next_session_target = EXCLUDED.next_session_target,
+                 version = exercise_logs.version + 1,
+                 updated_at = EXCLUDED.updated_at
+               WHERE exercise_logs.user_id = $3
+               RETURNING version`,
+              [
+                entityId,
+                payload.sessionId,
+                auth.userId,
+                payload.exerciseId,
+                payload.orderIndex,
+                payload.exerciseName,
+                payload.category ?? 'Custom',
+                payload.measurementType ?? 'weight_reps',
+                payload.description ?? '',
+                payload.targetSets,
+                payload.targetSetsDisplay,
+                payload.targetRepsDisplay,
+                payload.restLabel,
+                payload.warmupWeightKg ?? null,
+                payload.workingWeightKg ?? null,
+                Boolean(payload.completed),
+                payload.notes ?? '',
+                nextSessionTarget,
+                (expectedVersion ?? 0) + 1,
+                now,
+              ]
+            );
+        if (logRes.rows.length > 0) {
+          newVersion = Number(logRes.rows[0].version);
+        }
         if (Array.isArray(payload.initialSets)) {
           for (const s of payload.initialSets as Record<string, unknown>[]) {
             const isComp = Boolean(s.isCompleted ?? s.completed);
@@ -724,6 +818,13 @@ export const handler: Handler = async (event) => {
         metadata: { operation, reason: err.message.slice(0, 160) },
       });
       return jsonResponse(403, { error: err.message });
+    }
+
+    if (err instanceof SchemaCompatibilityError) {
+      return jsonResponse(409, {
+        error: err.message,
+        code: err.code,
+      });
     }
 
     if (err instanceof ConflictError) {

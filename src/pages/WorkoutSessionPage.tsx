@@ -347,6 +347,23 @@ export const WorkoutSessionPage: React.FC = () => {
     enqueueWorkingWeightSave(log.id, next);
   };
 
+  const handleProgressionChange = async (
+    log: ExerciseLog,
+    nextProg: ExerciseLog['nextSessionProgression']
+  ) => {
+    try {
+      await updateExerciseLog(log.id, { nextSessionProgression: nextProg });
+    } catch (err) {
+      showToast({
+        tone: 'error',
+        message:
+          err instanceof Error && err.message
+            ? `Could not save next session target: ${err.message}`
+            : 'Could not save next session target. Please try again.',
+      });
+    }
+  };
+
   const commitSessionDate = async (nextDate: string) => {
     setDateSaving(true);
     try {
@@ -837,9 +854,7 @@ export const WorkoutSessionPage: React.FC = () => {
                             }
                             progression={log.nextSessionProgression}
                             legacyTarget={log.nextSessionTarget}
-                            onChange={(nextProg) =>
-                              void updateExerciseLog(log.id, { nextSessionProgression: nextProg })
-                            }
+                            onChange={(nextProg) => void handleProgressionChange(log, nextProg)}
                           />
                         </div>
                       </td>
@@ -1212,7 +1227,7 @@ export const WorkoutSessionPage: React.FC = () => {
                   progression={activeMobileLog.nextSessionProgression}
                   legacyTarget={activeMobileLog.nextSessionTarget}
                   onChange={(nextProg) =>
-                    void updateExerciseLog(activeMobileLog.id, { nextSessionProgression: nextProg })
+                    void handleProgressionChange(activeMobileLog, nextProg)
                   }
                 />
               </div>
