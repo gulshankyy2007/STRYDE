@@ -245,7 +245,7 @@ export async function deleteWeekSafely(
   return { deleted: true };
 }
 
-function resolveExercisesForSchedule(sched: ScheduledWorkout): PrescribedExerciseSnapshot[] {
+export function resolveExercisesForSchedule(sched: ScheduledWorkout): PrescribedExerciseSnapshot[] {
   if (sched.customExercises && sched.customExercises.length > 0) {
     return sched.customExercises;
   }
@@ -628,6 +628,101 @@ export async function saveWeekAsTemplate(
   );
 
   return tpl;
+}
+
+export async function createProgrammeTemplate(input: {
+  name: string;
+  description: string;
+  days: ProgrammeTemplateDay[];
+}): Promise<ProgrammeTemplate> {
+  const { userId } = resolveActiveIdentity();
+  const now = new Date().toISOString();
+  const tpl: ProgrammeTemplate = {
+    id: makeId('prog-tpl'),
+    userId,
+    name: input.name.trim(),
+    description: input.description.trim(),
+    isDefault: false,
+    days: input.days.map((d) => ({
+      ...d,
+      exercises: d.exercises.map((ex, i) => ({ ...ex, orderIndex: i + 1 })),
+    })),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await cloudStore.mutate(
+    {
+      entityType: 'programmeTemplate',
+      entityId: tpl.id,
+      operation: 'UPSERT_PROGRAMME_TEMPLATE',
+      payload: tpl as unknown as Record<string, unknown>,
+    },
+    (cur) => ({
+      programmeTemplates: [...cur.programmeTemplates, tpl],
+    })
+  );
+
+  return tpl;
+}
+
+export async function updateProgrammeTemplate(
+  templateId: string,
+  patch: Partial<Pick<ProgrammeTemplate, 'name' | 'description' | 'days'>>
+): Promise<ProgrammeTemplate> {
+  const existing = cloudStore.getSnapshot().programmeTemplates.find((t) => t.id === templateId);
+  if (!existing) throw new Error('Template not found');
+  if (existing.isDefault) {
+    throw new Error('The original default template is protected. Duplicate it to customize.');
+  }
+
+  const nextDays = patch.days
+    ? patch.days.map((d) => ({
+        ...d,
+        exercises: d.exercises.map((ex, i) => ({ ...ex, orderIndex: i + 1 })),
+      }))
+    : existing.days;
+
+  const updated: ProgrammeTemplate = {
+    ...existing,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    days: nextDays,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await cloudStore.mutate(
+    {
+      entityType: 'programmeTemplate',
+      entityId: updated.id,
+      operation: 'UPSERT_PROGRAMME_TEMPLATE',
+      payload: updated as unknown as Record<string, unknown>,
+    },
+    (cur) => ({
+      programmeTemplates: cur.programmeTemplates.map((t) => (t.id === updated.id ? updated : t)),
+    })
+  );
+
+  return updated;
+}
+
+export async function duplicateProgrammeTemplate(
+  templateId: string,
+  newName?: string
+): Promise<ProgrammeTemplate> {
+  const existing = cloudStore.getSnapshot().programmeTemplates.find((t) => t.id === templateId);
+  if (!existing) throw new Error('Template not found');
+
+  const copiedDays: ProgrammeTemplateDay[] = existing.days.map((d) => ({
+    ...d,
+    exercises: d.exercises.map((ex, i) => ({ ...ex, orderIndex: i + 1 })),
+  }));
+
+  return createProgrammeTemplate({
+    name: newName?.trim() || `${existing.name} (Copy)`,
+    description: existing.description,
+    days: copiedDays,
+  });
 }
 
 export async function renameProgrammeTemplate(

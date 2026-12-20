@@ -603,10 +603,24 @@ export interface PreviousExerciseComparison {
   nextSessionProgression?: NextSessionProgression | null;
 }
 
+function matchesExerciseIdentity(
+  candidate: ExerciseLog,
+  exerciseName: string,
+  exerciseId?: string
+): boolean {
+  const targetId = exerciseId?.trim() ?? '';
+  const candidateId = candidate.exerciseId?.trim() ?? '';
+  if (targetId && candidateId) {
+    return candidateId === targetId;
+  }
+  return candidate.exerciseName.trim().toLowerCase() === exerciseName.trim().toLowerCase();
+}
+
 export async function getPreviousExerciseComparison(
   exerciseName: string,
   sessionIdOrDate: string,
-  maybeSessionId?: string
+  maybeSessionId?: string,
+  exerciseId?: string
 ): Promise<PreviousExerciseComparison | null> {
   const currentSessionId = maybeSessionId ?? sessionIdOrDate;
   const snap = cloudStore.getSnapshot();
@@ -616,7 +630,7 @@ export async function getPreviousExerciseComparison(
   const matchingLogs = snap.exerciseLogs.filter(
     (l) =>
       l.sessionId !== currentSessionId &&
-      l.exerciseName.trim().toLowerCase() === exerciseName.trim().toLowerCase()
+      matchesExerciseIdentity(l, exerciseName, exerciseId)
   );
   if (matchingLogs.length === 0) return null;
 
@@ -659,7 +673,11 @@ export async function getPreviousExerciseComparison(
     .sort((a, b) => {
       const dateCmp = b.sess.sessionDate.localeCompare(a.sess.sessionDate);
       if (dateCmp !== 0) return dateCmp;
-      return (b.sess.completedAt ?? b.sess.updatedAt).localeCompare(a.sess.completedAt ?? a.sess.updatedAt);
+      const timeCmp = (b.sess.completedAt ?? b.sess.updatedAt).localeCompare(
+        a.sess.completedAt ?? a.sess.updatedAt
+      );
+      if (timeCmp !== 0) return timeCmp;
+      return b.sess.id.localeCompare(a.sess.id);
     });
 
   if (eligible.length === 0) return null;
@@ -702,6 +720,69 @@ export async function getPreviousExerciseComparison(
       weightKg: s.weightKg ?? null,
       status: setStatuses[idx],
     })),
+    notes: latest.log.notes,
+    nextSessionTarget: latest.log.nextSessionTarget,
+    nextSessionProgression: latest.log.nextSessionProgression ?? null,
+  };
+}
+
+/**
+ * Returns the most recent COMPLETED session's comparison record for an exercise,
+ * strictly skipping in-progress and skipped sessions so an incomplete workout
+ * never hides a valid progression target from the previous completed session.
+ */
+export async function getPreviousCompletedExerciseTarget(
+  exerciseName: string,
+  sessionDate: string,
+  currentSessionId: string,
+  exerciseId?: string
+): Promise<PreviousExerciseComparison | null> {
+  const snap = cloudStore.getSnapshot();
+  const sessionMap = new Map(snap.workoutSessions.map((s) => [s.id, s]));
+
+  const completedMatches = snap.exerciseLogs
+    .filter(
+      (l) =>
+        l.sessionId !== currentSessionId &&
+        matchesExerciseIdentity(l, exerciseName, exerciseId)
+    )
+    .map((log) => {
+      const sess = sessionMap.get(log.sessionId);
+      if (!sess || sess.status !== 'completed') return null;
+      if (sessionDate && sess.sessionDate > sessionDate) return null;
+      return { log, sess };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      const dateCmp = b.sess.sessionDate.localeCompare(a.sess.sessionDate);
+      if (dateCmp !== 0) return dateCmp;
+      const timeCmp = (b.sess.completedAt ?? b.sess.updatedAt).localeCompare(
+        a.sess.completedAt ?? a.sess.updatedAt
+      );
+      if (timeCmp !== 0) return timeCmp;
+      return b.sess.id.localeCompare(a.sess.id);
+    });
+
+  if (completedMatches.length === 0) return null;
+  const latest = completedMatches[0];
+  return {
+    sessionId: latest.sess.id,
+    sessionDate: latest.sess.sessionDate,
+    sessionTitle: latest.sess.title,
+    sessionStatus: latest.sess.status,
+    workingWeightKg: latest.log.workingWeightKg,
+    warmupWeightKg: latest.log.warmupWeightKg,
+    completedSets: 0,
+    completedSetsCount: 0,
+    prescribedSets: latest.log.targetSets,
+    prescribedSetsCount: latest.log.targetSets,
+    skippedSets: 0,
+    skippedSetsCount: 0,
+    incompleteSets: 0,
+    setReps: [],
+    setRepsSummary: [],
+    setStatuses: [],
+    setDetails: [],
     notes: latest.log.notes,
     nextSessionTarget: latest.log.nextSessionTarget,
     nextSessionProgression: latest.log.nextSessionProgression ?? null,

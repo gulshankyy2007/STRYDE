@@ -372,4 +372,54 @@ describe('PostgreSQL Cloud Persistence, Idempotency & Optimistic Concurrency', (
     await pool.query('DELETE FROM workout_weeks WHERE id = $1', [wkId]);
     await pool.query('DELETE FROM sync_operations_log WHERE user_id = $1', [TEST_USER_ID]);
   });
+
+  it('rejects owner mutation attempts against a protected default programme template (403)', async () => {
+    const pool = await setupTestDatabase();
+    const token = await signAuthToken({
+      userId: TEST_USER_ID,
+      email: TEST_USER_EMAIL,
+      name: 'Test Athlete',
+      role: 'athlete',
+    });
+
+    const defTplId = `tpl-def-${crypto.randomUUID()}`;
+    await pool.query(
+      `INSERT INTO programme_templates (id, user_id, name, description, is_default, days_json)
+       VALUES ($1, $2, 'Original Protected', 'Keep intact', TRUE, '[]'::jsonb)`,
+      [defTplId, TEST_USER_ID]
+    );
+
+    const res = await mutateHandler(
+      makeEvent({
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          opId: `op-def-upd-${crypto.randomUUID()}`,
+          entityType: 'programmeTemplate',
+          entityId: defTplId,
+          operation: 'UPSERT_PROGRAMME_TEMPLATE',
+          payload: {
+            id: defTplId,
+            name: 'Overwritten Name',
+            description: 'Tampered',
+            isDefault: false,
+            days: [],
+          },
+        }),
+      }),
+      dummyContext
+    );
+
+    expect(res?.statusCode).toBe(403);
+    const body = JSON.parse(res?.body || '{}');
+    expect(body.error).toMatch(/default programme template is protected/i);
+
+    const row = (
+      await pool.query('SELECT name, is_default FROM programme_templates WHERE id = $1', [defTplId])
+    ).rows[0];
+    expect(row.name).toBe('Original Protected');
+    expect(row.is_default).toBe(true);
+
+    // Cleanup
+    await pool.query('DELETE FROM programme_templates WHERE id = $1', [defTplId]);
+  });
 });

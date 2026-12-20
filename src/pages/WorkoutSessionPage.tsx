@@ -27,6 +27,7 @@ import {
   completeSession,
   duplicateSessionExercise,
   evaluateDoubleProgression,
+  getPreviousCompletedExerciseTarget,
   getPreviousExerciseComparison,
   type PreviousExerciseComparison,
   removeDynamicSet,
@@ -101,6 +102,7 @@ export const WorkoutSessionPage: React.FC = () => {
   const [dateSaving, setDateSaving] = useState(false);
   const [expandedPrevLogId, setExpandedPrevLogId] = useState<string | null>(null);
   const [prevData, setPrevData] = useState<Record<string, PreviousExerciseComparison | null>>({});
+  const [targetData, setTargetData] = useState<Record<string, PreviousExerciseComparison | null>>({});
   const [addExOpen, setAddExOpen] = useState(false);
   const [customExName, setCustomExName] = useState('');
   const [customExSets, setCustomExSets] = useState(3);
@@ -204,7 +206,12 @@ export const WorkoutSessionPage: React.FC = () => {
   const loadPrevComparison = async (log: ExerciseLog) => {
     if (!session) return;
     if (prevData[log.id] !== undefined) return;
-    const comp = await getPreviousExerciseComparison(log.exerciseName, session.sessionDate, session.id);
+    const comp = await getPreviousExerciseComparison(
+      log.exerciseName,
+      session.sessionDate,
+      session.id,
+      log.exerciseId
+    );
     setPrevData((prev) => ({ ...prev, [log.id]: comp }));
   };
 
@@ -213,16 +220,35 @@ export const WorkoutSessionPage: React.FC = () => {
   useEffect(() => {
     if (!session || !logs || logs.length === 0) return;
     let cancelled = false;
-    const missing = logs.filter((l) => prevData[l.id] === undefined);
-    if (missing.length === 0) return;
+    const missingPrev = logs.filter((l) => prevData[l.id] === undefined);
+    const missingTarget = logs.filter((l) => targetData[l.id] === undefined);
+    if (missingPrev.length === 0 && missingTarget.length === 0) return;
     void (async () => {
-      const updates: Record<string, PreviousExerciseComparison | null> = {};
-      for (const l of missing) {
-        const comp = await getPreviousExerciseComparison(l.exerciseName, session.sessionDate, session.id);
-        updates[l.id] = comp;
+      const prevUpdates: Record<string, PreviousExerciseComparison | null> = {};
+      const targetUpdates: Record<string, PreviousExerciseComparison | null> = {};
+      for (const l of missingPrev) {
+        prevUpdates[l.id] = await getPreviousExerciseComparison(
+          l.exerciseName,
+          session.sessionDate,
+          session.id,
+          l.exerciseId
+        );
+      }
+      for (const l of missingTarget) {
+        targetUpdates[l.id] = await getPreviousCompletedExerciseTarget(
+          l.exerciseName,
+          session.sessionDate,
+          session.id,
+          l.exerciseId
+        );
       }
       if (!cancelled) {
-        setPrevData((prev) => ({ ...prev, ...updates }));
+        if (Object.keys(prevUpdates).length > 0) {
+          setPrevData((prev) => ({ ...prev, ...prevUpdates }));
+        }
+        if (Object.keys(targetUpdates).length > 0) {
+          setTargetData((prev) => ({ ...prev, ...targetUpdates }));
+        }
       }
     })();
     return () => {
@@ -622,7 +648,7 @@ export const WorkoutSessionPage: React.FC = () => {
                             Target: <strong className="text-[#F4F5F7]">{log.targetSetsDisplay} × {log.targetRepsDisplay}</strong>
                           </p>
                           {(() => {
-                            const todayWeightTarget = resolveTodayWeightTarget(prev);
+                            const todayWeightTarget = resolveTodayWeightTarget(targetData[log.id]);
                             if (!todayWeightTarget) return null;
                             return (
                               <p className="text-[11px] text-[#9CA3AF] tabular-nums">
@@ -975,7 +1001,7 @@ export const WorkoutSessionPage: React.FC = () => {
                 </span>
               </p>
               {(() => {
-                const todayWeightTarget = resolveTodayWeightTarget(prevData[activeMobileLog.id]);
+                const todayWeightTarget = resolveTodayWeightTarget(targetData[activeMobileLog.id]);
                 if (!todayWeightTarget) return null;
                 return (
                   <p className="text-xs text-[#9CA3AF] tabular-nums">

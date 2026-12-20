@@ -6,14 +6,21 @@ import {
   createScheduledSession,
   createWeekFromTemplate,
   duplicateWeek,
+  resolveExercisesForSchedule,
   saveWeekAsTemplate,
   updateScheduledSession,
   type WeekCopyMode,
   type WeekCopyPreview,
 } from '../../services/programmeRepository';
+import { useCloudStore } from '../../services/cloudStore';
+import { ExercisePrescriptionEditor } from './ExercisePrescriptionEditor';
 import { Badge, Button, Card } from '../ui/primitives';
 import { getWeekdayNameFromISO } from '../../utils/calendarDate';
-import type { ProgrammeTemplate, ScheduledWorkout } from '../../types/workout';
+import type {
+  PrescribedExerciseSnapshot,
+  ProgrammeTemplate,
+  ScheduledWorkout,
+} from '../../types/workout';
 
 interface CopyWeekModalProps {
   open: boolean;
@@ -395,6 +402,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   defaultDate,
   onClose,
 }) => {
+  const { exerciseLibrary } = useCloudStore();
   const [title, setTitle] = useState('');
   const [focusLabel, setFocusLabel] = useState('');
   const [category, setCategory] = useState('Custom');
@@ -402,9 +410,13 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   const [scheduledDate, setScheduledDate] = useState(defaultDate);
   const [isRecoveryDay, setIsRecoveryDay] = useState(false);
   const [isPreMatch, setIsPreMatch] = useState(false);
+  const [exercises, setExercises] = useState<PrescribedExerciseSnapshot[]>([]);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setValidationError(null);
     if (editing) {
       setTitle(editing.title);
       setFocusLabel(editing.focusLabel);
@@ -413,6 +425,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setScheduledDate(editing.scheduledDate);
       setIsRecoveryDay(editing.isRecoveryDay);
       setIsPreMatch(editing.isPreMatch);
+      setExercises(editing.isRecoveryDay ? [] : resolveExercisesForSchedule(editing));
     } else {
       setTitle('');
       setFocusLabel('');
@@ -421,6 +434,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setScheduledDate(defaultDate);
       setIsRecoveryDay(false);
       setIsPreMatch(false);
+      setExercises([]);
     }
   }, [open, editing, defaultDate]);
 
@@ -428,28 +442,55 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editing) {
-      await updateScheduledSession(editing.id, {
-        title,
-        focusLabel,
-        category,
-        dayOfWeek,
-        scheduledDate,
-        isRecoveryDay,
-        isPreMatch,
-      });
-    } else {
-      await createScheduledSession(weekNumber, {
-        dayOfWeek,
-        scheduledDate,
-        title: title || (isRecoveryDay ? 'Rest / Active Recovery' : 'Custom Workout'),
-        focusLabel,
-        category: isRecoveryDay ? 'Recovery' : category,
-        isRecoveryDay,
-        isPreMatch,
-      });
+    setValidationError(null);
+
+    if (!isRecoveryDay && exercises.length === 0) {
+      setValidationError('Add at least one exercise before saving this workout (or mark it as Rest / Recovery).');
+      return;
     }
-    onClose();
+
+    const normalizedExercises = isRecoveryDay
+      ? []
+      : exercises.map((ex, i) => ({
+          ...ex,
+          orderIndex: i + 1,
+          targetSets: Math.min(10, Math.max(1, Number(ex.targetSets) || 1)),
+          targetSetsDisplay: String(Math.min(10, Math.max(1, Number(ex.targetSets) || 1))),
+          targetRepsDisplay: ex.targetRepsDisplay.trim() || '8-12',
+          restLabel: ex.restLabel.trim() || '90 sec',
+        }));
+
+    setSaving(true);
+    try {
+      if (editing) {
+        await updateScheduledSession(editing.id, {
+          title,
+          focusLabel,
+          category: isRecoveryDay ? 'Recovery' : category,
+          dayOfWeek,
+          scheduledDate,
+          isRecoveryDay,
+          isPreMatch,
+          customExercises: normalizedExercises,
+        });
+      } else {
+        await createScheduledSession(weekNumber, {
+          dayOfWeek,
+          scheduledDate,
+          title: title || (isRecoveryDay ? 'Rest / Active Recovery' : 'Custom Workout'),
+          focusLabel,
+          category: isRecoveryDay ? 'Recovery' : category,
+          isRecoveryDay,
+          isPreMatch,
+          customExercises: normalizedExercises,
+        });
+      }
+      onClose();
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : 'Failed to save workout session.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -459,19 +500,28 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       aria-modal="true"
       aria-labelledby="session-modal-title"
     >
-      <Card className="w-full max-w-md p-5 space-y-4">
+      <Card className="w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-[#262A32] pb-3">
           <h2 id="session-modal-title" className="text-base font-semibold text-[#F4F5F7]">
-            {editing ? 'Edit Scheduled Session' : `Add Session to Week ${weekNumber}`}
+            {editing ? 'Edit Workout Session' : `Add Workout to Week ${weekNumber}`}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-[#9CA3AF]">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {validationError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]"
+            >
+              {validationError}
+            </div>
+          )}
+
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[#9CA3AF]">Session Name</label>
+            <label className="text-xs font-medium text-[#9CA3AF]">Workout Name</label>
             <input
               type="text"
               required
@@ -501,24 +551,26 @@ export const SessionModal: React.FC<SessionModalProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-[#9CA3AF]">Category</label>
-            <input
-              type="text"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-[#9CA3AF]">Focus / Description</label>
-            <textarea
-              rows={2}
-              value={focusLabel}
-              onChange={(e) => setFocusLabel(e.target.value)}
-              className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#9CA3AF]">Category</label>
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-[#9CA3AF]">Focus / Description</label>
+              <input
+                type="text"
+                value={focusLabel}
+                onChange={(e) => setFocusLabel(e.target.value)}
+                placeholder="e.g. Strength & hypertrophy"
+                className="w-full rounded-lg border border-[#262A32] bg-[#0D0E10] px-3 py-2 text-sm text-[#F4F5F7]"
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-4 pt-1">
@@ -542,11 +594,23 @@ export const SessionModal: React.FC<SessionModalProps> = ({
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          {!isRecoveryDay && (
+            <div className="border-t border-[#262A32] pt-3">
+              <ExercisePrescriptionEditor
+                exercises={exercises}
+                library={exerciseLibrary}
+                onChange={setExercises}
+              />
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#262A32]">
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">{editing ? 'Save Session' : 'Add Session'}</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving…' : editing ? 'Save Workout' : 'Add Workout'}
+            </Button>
           </div>
         </form>
       </Card>

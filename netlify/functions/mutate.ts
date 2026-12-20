@@ -46,6 +46,12 @@ class ConflictError extends Error {
   }
 }
 
+class ForbiddenMutationError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 export const handler: Handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return jsonResponse(405, { error: 'Method not allowed' });
@@ -642,6 +648,20 @@ export const handler: Handler = async (event) => {
           ]
         );
       } else if (operation === 'UPSERT_PROGRAMME_TEMPLATE') {
+        const existingTpl = await client.query(
+          'SELECT user_id, is_default FROM programme_templates WHERE id = $1 FOR UPDATE',
+          [entityId]
+        );
+        if (existingTpl.rows.length > 0) {
+          if (existingTpl.rows[0].user_id !== auth.userId) {
+            throw new ForbiddenMutationError('Cannot modify another athlete\'s template.');
+          }
+          if (existingTpl.rows[0].is_default === true) {
+            throw new ForbiddenMutationError(
+              'The default programme template is protected and cannot be modified. Duplicate it to customize.'
+            );
+          }
+        }
         await client.query(
           `INSERT INTO programme_templates (id, user_id, name, description, is_default, days_json, created_at, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)
@@ -650,7 +670,7 @@ export const handler: Handler = async (event) => {
              description = EXCLUDED.description,
              days_json = EXCLUDED.days_json,
              updated_at = EXCLUDED.updated_at
-           WHERE programme_templates.user_id = $2`,
+           WHERE programme_templates.user_id = $2 AND programme_templates.is_default = FALSE`,
           [
             entityId,
             auth.userId,
@@ -692,6 +712,20 @@ export const handler: Handler = async (event) => {
 
     return jsonResponse(200, { ok: true, ...result });
   } catch (err) {
+    if (err instanceof ForbiddenMutationError) {
+      await recordAuditEvent(pool, {
+        actorId: auth.userId,
+        actorEmail: auth.email,
+        actorRole: auth.role,
+        actionType: 'FORBIDDEN_MUTATION',
+        targetEntity: entityType,
+        targetId: entityId,
+        outcome: 'denied',
+        metadata: { operation, reason: err.message.slice(0, 160) },
+      });
+      return jsonResponse(403, { error: err.message });
+    }
+
     if (err instanceof ConflictError) {
       await recordAuditEvent(pool, {
         actorId: auth.userId,

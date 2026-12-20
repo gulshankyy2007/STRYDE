@@ -23,10 +23,13 @@ import {
 } from 'lucide-react';
 import { useCloudStore } from '../services/cloudStore';
 import {
+  createWeekFromTemplate,
   deleteProgrammeTemplate,
   deleteScheduledSessionSafely,
   deleteWeekSafely,
+  duplicateProgrammeTemplate,
   duplicateScheduledSession,
+  resolveExercisesForSchedule,
   updateWeek,
 } from '../services/programmeRepository';
 import {
@@ -39,6 +42,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useUndoToast } from '../components/ui/UndoProvider';
 import { Badge, Button, Card } from '../components/ui/primitives';
 import { ReopenSessionDialog } from '../components/workout/ReopenSessionDialog';
+import { TemplateEditorModal } from '../components/programme/TemplateEditorModal';
 import {
   CopyWeekModal,
   CreateWeekModal,
@@ -78,7 +82,9 @@ export const ProgrammePage: React.FC = () => {
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const [viewFilter, setViewFilter] = useState<'active' | 'archived'>('active');
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(true);
+  const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<ProgrammeTemplate | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -628,6 +634,11 @@ export const ProgrammePage: React.FC = () => {
 
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {day.category && <Badge variant="default">{day.category}</Badge>}
+                        {!day.isRecoveryDay && (
+                          <Badge variant="default">
+                            {resolveExercisesForSchedule(day).length} exercises
+                          </Badge>
+                        )}
                         {day.isPreMatch && (
                           <Badge variant="warning">
                             <ShieldAlert className="h-3 w-3" />
@@ -759,51 +770,117 @@ export const ProgrammePage: React.FC = () => {
 
       {/* E. Saved Programme Templates */}
       <Card className="p-4">
-        <button
-          type="button"
-          onClick={() => setTemplatesOpen((v) => !v)}
-          className="w-full flex items-center justify-between text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen((v) => !v)}
+            className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
+          >
             <BookmarkPlus className="h-4 w-4 text-[#C4F82A] shrink-0" />
             <span className="text-sm font-semibold text-[#F4F5F7]">
               Saved Programme Templates ({templates.length})
             </span>
-          </div>
-          {templatesOpen ? (
-            <ChevronUp className="h-4 w-4 text-[#9CA3AF] shrink-0" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-[#9CA3AF] shrink-0" />
-          )}
-        </button>
+            {templatesOpen ? (
+              <ChevronUp className="h-4 w-4 text-[#9CA3AF] shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#9CA3AF] shrink-0" />
+            )}
+          </button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setEditingTemplate(null);
+              setTemplateEditorOpen(true);
+              setTemplatesOpen(true);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Template</span>
+          </Button>
+        </div>
 
         {templatesOpen && (
           <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-[#262A32]">
-            {templates.map((tpl) => (
-              <div
-                key={tpl.id}
-                className="rounded-lg border border-[#262A32] bg-[#0D0E10] p-3.5 flex items-start justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[#F4F5F7]">{tpl.name}</span>
-                    {tpl.isDefault && <Badge variant="accent">Original 6-Day</Badge>}
+            {templates.map((tpl) => {
+              const totalExercises = tpl.days.reduce(
+                (sum, d) => sum + (d.isRecoveryDay ? 0 : d.exercises.length),
+                0
+              );
+              const trainingDays = tpl.days.filter((d) => !d.isRecoveryDay).length;
+              return (
+                <div
+                  key={tpl.id}
+                  className="rounded-lg border border-[#262A32] bg-[#0D0E10] p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-[#F4F5F7]">{tpl.name}</span>
+                      {tpl.isDefault && <Badge variant="accent">Original 6-Day</Badge>}
+                    </div>
+                    {tpl.description && (
+                      <p className="text-xs text-[#9CA3AF]">{tpl.description}</p>
+                    )}
+                    <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+                      {trainingDays} workout day{trainingDays === 1 ? '' : 's'} · {totalExercises} exercises
+                    </p>
                   </div>
-                  <p className="text-xs text-[#9CA3AF]">{tpl.description}</p>
-                  <p className="text-[11px] text-[#9CA3AF] tabular-nums">{tpl.days.length} days</p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#262A32]/70">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setEditingTemplate(tpl);
+                        setTemplateEditorOpen(true);
+                      }}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>{tpl.isDefault ? 'Inspect' : 'Edit'}</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        const copy = await duplicateProgrammeTemplate(tpl.id);
+                        showToast({ message: `Created template "${copy.name}".` });
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Duplicate</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        const res = await createWeekFromTemplate(tpl.id, {
+                          name: `Week from ${tpl.name}`,
+                          description: tpl.description,
+                          startDate: nextDefaultStartDate,
+                        });
+                        setViewFilter('active');
+                        setSelectedWeek(res.week.weekNumber);
+                        showToast({
+                          message: `Created Week ${res.week.weekNumber} from "${tpl.name}".`,
+                        });
+                      }}
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5 text-[#C4F82A]" />
+                      <span>Use in New Week</span>
+                    </Button>
+                    {!tpl.isDefault && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Delete template ${tpl.name}`}
+                        onClick={() => setPendingAction({ type: 'delete_template', template: tpl })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-[#EF4444]" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                {!tpl.isDefault && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Delete template ${tpl.name}`}
-                    onClick={() => setPendingAction({ type: 'delete_template', template: tpl })}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-[#EF4444]" />
-                  </Button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>
@@ -924,6 +1001,15 @@ export const ProgrammePage: React.FC = () => {
         editing={editingSession}
         defaultDate={activeWeekObj?.startDate ?? nextDefaultStartDate}
         onClose={() => setSessionModalOpen(false)}
+      />
+
+      <TemplateEditorModal
+        open={templateEditorOpen}
+        editing={editingTemplate}
+        onClose={() => setTemplateEditorOpen(false)}
+        onSaved={(tpl) => {
+          showToast({ message: `Saved template "${tpl.name}".` });
+        }}
       />
     </div>
   );
